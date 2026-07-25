@@ -1,9 +1,6 @@
-using System.Diagnostics;
 using Shared.Messaging;
 using Shared.Messaging.Contracts;
-using Shared.Telemetry;
 using Elastic.Clients.Elasticsearch;
-using OpenTelemetry;
 
 namespace ServiceC;
 
@@ -23,19 +20,18 @@ public sealed class OrderProcessedConsumer : KafkaConsumerWorker<OrderProcessedM
         _tenantAccessor = tenantAccessor;
     }
 
-    protected override async Task Handle(OrderProcessedMessage message, CancellationToken cancellationToken)
+    protected override async Task Handle(string tenantId, OrderProcessedMessage message, CancellationToken cancellationToken)
     {
-        _tenantAccessor.CurrentTenantId = Baggage.GetBaggage(MessagingTelemetry.TenantIdAttributeName);
+        _tenantAccessor.TenantId = tenantId;
 
         await Task.Yield();
 
         _logger.LogInformation("Forwarding processed order {OrderId} ({Product} x{Quantity}) to ServiceD", message.OrderId, message.Product, message.Quantity);
         var client = _httpClientFactory.CreateClient("ServiceD");
+        client.DefaultRequestHeaders.Add("tenant-id", _tenantAccessor.TenantId);
         var response = await client.PostAsJsonAsync("/notifications", message, cancellationToken);
         response.EnsureSuccessStatusCode();
         _logger.LogInformation("ServiceD acknowledged order {OrderId}", message.OrderId);
-
-        using var indexActivity = TracingHelper.StartSpan(_tenantAccessor.CurrentTenantId, "elasticsearch.index_order", ActivityKind.Client, ("order.id", message.OrderId));
 
         var indexResponse = await _elasticsearchClient.IndexAsync(message, idx => idx.Index("orders-processed"), cancellationToken);
         if (!indexResponse.IsValidResponse)

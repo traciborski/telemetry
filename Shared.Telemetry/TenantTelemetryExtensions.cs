@@ -4,7 +4,6 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Primitives;
-using OpenTelemetry;
 
 namespace Shared.Telemetry;
 
@@ -29,9 +28,7 @@ public static class TenantTelemetryExtensions
             }
 
             var tenantId = RequireTenantIdFromHeaders(context.Request.Headers);
-            EnsureTenantMatchesTrace(tenantId);
-
-            Baggage.SetBaggage(TenantIdAttributeName, tenantId);
+            Activity.Current?.SetTag(TenantIdAttributeName, tenantId);
 
             var logger = context.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger("TenantTelemetry");
             using (logger.BeginScope(new Dictionary<string, object> { [TenantIdAttributeName] = tenantId }))
@@ -44,26 +41,11 @@ public static class TenantTelemetryExtensions
     public static IHttpClientBuilder AddTenantPropagation(this IHttpClientBuilder builder)
         => builder.AddHttpMessageHandler(() => new TenantHeaderPropagationHandler());
 
-    private static string? GetCurrentTenantId()
-        => Baggage.GetBaggage(TenantIdAttributeName);
-
-    private static string RequireCurrentTenantId()
-        => GetCurrentTenantId() ?? throw new InvalidOperationException($"Missing required tenant header '{TenantIdHeaderName}'.");
-
     private static string? GetTenantIdFromHeaders(IHeaderDictionary headers)
         => GetTenantIdFromHeaders(headers.TryGetValue(TenantIdHeaderName, out var tenantIdValue) ? tenantIdValue : default);
 
     private static string RequireTenantIdFromHeaders(IHeaderDictionary headers)
         => GetTenantIdFromHeaders(headers) ?? throw new InvalidOperationException($"Missing required tenant header '{TenantIdHeaderName}'.");
-
-    private static void EnsureTenantMatchesTrace(string tenantId)
-    {
-        var currentTenantId = GetCurrentTenantId();
-        if (!string.IsNullOrWhiteSpace(currentTenantId) && !string.Equals(currentTenantId, tenantId, StringComparison.Ordinal))
-        {
-            throw new InvalidOperationException($"Tenant mismatch in trace: current tenant '{currentTenantId}' does not match incoming tenant '{tenantId}'.");
-        }
-    }
 
     private static string? GetTenantIdFromHeaders(StringValues headerValue)
     {
@@ -75,7 +57,8 @@ public static class TenantTelemetryExtensions
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
-            var tenantId = RequireCurrentTenantId();
+            var tenantId = Activity.Current?.GetTagItem(TenantIdAttributeName) as string
+                ?? throw new InvalidOperationException($"Missing required tenant header '{TenantIdHeaderName}'.");
             request.Headers.Remove(TenantIdHeaderName);
             request.Headers.TryAddWithoutValidation(TenantIdHeaderName, tenantId);
             return base.SendAsync(request, cancellationToken);

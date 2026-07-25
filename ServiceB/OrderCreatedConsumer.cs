@@ -21,7 +21,7 @@ public sealed class OrderCreatedConsumer : KafkaConsumerWorker<OrderCreatedMessa
         _logger = logger;
     }
 
-    protected override async Task Handle(OrderCreatedMessage message, CancellationToken cancellationToken)
+    protected override async Task Handle(string tenantId, OrderCreatedMessage message, CancellationToken cancellationToken)
     {
         _logger.LogInformation("Processing order {OrderId} ({Product} x{Quantity})", message.OrderId, message.Product, message.Quantity);
         await Task.Delay(TimeSpan.FromMilliseconds(200), cancellationToken);
@@ -30,6 +30,7 @@ public sealed class OrderCreatedConsumer : KafkaConsumerWorker<OrderCreatedMessa
         _logger.LogInformation("Redis counter {CounterKey} is now {ProcessedCount}", ProcessedCounterKey, processedCount);
 
         var processed = new OrderProcessedMessage(message.OrderId, message.Product, message.Quantity, DateTimeOffset.UtcNow);
-        await _producer.PublishAsync(KafkaTopics.OrdersProcessed, processed.OrderId.ToString(), processed, cancellationToken);
+        Dictionary<string, string> headers = new() { ["tenant-id"] = tenantId };
+        await _producer.PublishAsync(KafkaTopics.OrdersProcessed, processed.OrderId.ToString(), processed, headers, cancellationToken);
     }
 }

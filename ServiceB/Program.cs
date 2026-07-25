@@ -1,5 +1,4 @@
 using Shared.Messaging;
-using Shared.Messaging.Contracts;
 using Shared.Telemetry;
 using StackExchange.Redis;
 using OpenTelemetry.Trace;
@@ -19,3 +18,4 @@ builder.WebHost.UseUrls("http://*:8080");
 var app = builder.Build();
 app.MapGet("/health", () => Results.Ok("healthy"));
 app.Run();
+

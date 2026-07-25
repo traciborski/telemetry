@@ -3,6 +3,7 @@ using Shared.Telemetry;
 using Microsoft.EntityFrameworkCore;
 using OpenTelemetry.Trace;
 using ServiceD;
+using Microsoft.AspNetCore.Mvc;
 
 var builder = WebApplication.CreateBuilder(args);
 builder.AddServiceTelemetry("ServiceD");
@@ -15,7 +16,7 @@ builder.WebHost.UseUrls("http://*:8080");
 var app = builder.Build();
 app.UseTenantTelemetry();
 
-app.MapPost("/notifications", async (OrderProcessedMessage message, AppDbContext db, ILogger<Program> logger) =>
+app.MapPost("/notifications", async ([FromHeader(Name = "tenant-id")] string tenantId, OrderProcessedMessage message, AppDbContext db, ILogger<Program> logger) =>
 {
     if (Random.Shared.Next(10) == 0)
     {

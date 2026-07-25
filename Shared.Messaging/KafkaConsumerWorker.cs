@@ -2,7 +2,6 @@ using System.Diagnostics;
 using System.Text.Json;
 using Confluent.Kafka;
 using Microsoft.Extensions.Hosting;
-using OpenTelemetry;
 
 namespace Shared.Messaging;
 
@@ -31,7 +30,7 @@ public abstract class KafkaConsumerWorker<TValue> : BackgroundService
         }).Build();
     }
 
-    protected abstract Task Handle(TValue message, CancellationToken cancellationToken);
+    protected abstract Task Handle(string tenantId, TValue message, CancellationToken cancellationToken);
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -114,22 +113,11 @@ public abstract class KafkaConsumerWorker<TValue> : BackgroundService
 
     private async Task<MessageProcessingResult> ProcessMessage(ConsumeResult<string, string> result, CancellationToken stoppingToken)
     {
-        var propagationContext = MessagingTelemetry.ExtractPropagationContext(result.Message.Headers);
-        var tenantId = MessagingTelemetry.ExtractTenantId(result.Message.Headers) ?? throw new InvalidOperationException($"Missing required tenant header '{MessagingTelemetry.TenantIdHeaderName}' on topic {_topic}.");
-        var propagatedTenantId = propagationContext.Baggage.GetBaggage(MessagingTelemetry.TenantIdAttributeName);
-        if (string.IsNullOrWhiteSpace(propagatedTenantId))
-        {
-            throw new InvalidOperationException($"Missing required tenant context '{MessagingTelemetry.TenantIdAttributeName}' in trace headers on topic {_topic}.");
-        }
+        var parentContext = MessagingTelemetry.ExtractTraceContext(result.Message.Headers);
+        var tenantId = MessagingHelper.GetTenantId(result.Message.Headers);
 
-        if (!string.Equals(propagatedTenantId, tenantId, StringComparison.Ordinal))
-        {
-            throw new InvalidOperationException($"Tenant mismatch in trace on topic {_topic}: propagated tenant '{propagatedTenantId}' does not match message tenant '{tenantId}'.");
-        }
-
-        var parentContext = propagationContext.ActivityContext;
         using var activity = MessagingTelemetry.ActivitySource.StartActivity($"{_topic} process", ActivityKind.Consumer, parentContext);
-        Baggage.SetBaggage(MessagingTelemetry.TenantIdAttributeName, tenantId);
+        activity?.SetTag(MessagingTelemetry.TenantIdAttributeName, tenantId);
 
         activity?.SetTag("messaging.system", "kafka");
         activity?.SetTag("messaging.destination.name", _topic);
@@ -139,7 +127,7 @@ public abstract class KafkaConsumerWorker<TValue> : BackgroundService
         try
         {
             var value = JsonSerializer.Deserialize<TValue>(result.Message.Value) ?? throw new InvalidOperationException($"Could not deserialize message from topic {_topic}");
-            await Handle(value, stoppingToken);
+            await Handle(tenantId, value, stoppingToken);
             return new MessageProcessingResult(result, Succeeded: true);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)

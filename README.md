@@ -13,12 +13,11 @@
 
 ## multi tenancy
 - **Wymagany header**: kazdy request HTTP musi miec `tenant-id` (poza `/health`). `TenantTelemetryExtensions.UseTenantTelemetry()` czyta go i rzuca wyjatek jak go nie ma - zadnego domyslnego tenanta.
-- **Gdzie sie to ustawia**: wartosc headera ląduje jako tag na `Activity` i jako W3C `Baggage` (`tenant.id`), wiec leci dalej do logow (przez `logger.BeginScope`), do trace'ow (tag na spanie) i do dalszej propagacji baggage.
-- **HTTP → HTTP**: `AddTenantHeaderPropagation()` na wychodzacym `HttpClient` bierze tenanta z aktualnej `Activity`/baggage i nadpisuje nim `tenant-id` w wychodzacym requescie (ServiceC → ServiceD), nieważne co tam bylo wczesniej.
-- **HTTP/worker → Kafka**: `MessagingTelemetry.InjectTraceContext` wstrzykuje trace context + baggage (W3C) w headery Kafki, a osobno dopisuje tenanta do wlasnego headera `tenant-id`.
-- **Kafka → consumer/outbox**: `KafkaConsumerWorker` i `OutboxWorker` wyciagaja z wiadomosci `tenant-id` i tenanta z propagowanego baggage, wymagaja zeby oba byly, i naklejaja je z powrotem jako tag/baggage na nowa `Activity` po stronie konsumenta.
-- **Guardrail na mismatch**: na kazdym hopie (middleware HTTP, produkcja/konsumpcja Kafki, relay outboxa) tenant z headera jest porownywany z tenantem juz siedzacym w trace/baggage; jak sie nie zgadza, leci `InvalidOperationException` zamiast slepo ufac ktoremus zrodlu - ma to lapac podszywanie sie / przeciek tenanta miedzy requestami.
-- W skrocie: `tenant.id` jest zawsze dostepny jako tag na spanie/baggage/pole w logach na calej trasie, i jest to egzekwowane (nie tylko zapisywane) na kazdej granicy serwisu i messagingu.
+- **Gdzie sie to ustawia**: wartosc headera ląduje jako tag na aktualnym `Activity` (`tenant.id`) i w `logger.BeginScope` - bez OTel Baggage, bez W3C `baggage` header. `tenant-id` header to jedyny kontrakt/zrodlo prawdy miedzy serwisami.
+- **HTTP → HTTP**: `AddTenantPropagation()` na wychodzacym `HttpClient` czyta tag `tenant.id` z aktualnie aktywnego `Activity` i nadpisuje nim `tenant-id` w wychodzacym requescie (ServiceC → ServiceD), nieważne co tam bylo wczesniej.
+- **HTTP/worker → Kafka**: `KafkaProducer.PublishAsync` bez headerow (nowa wiadomosc) czyta tenanta z tagu na aktualnym spanie (`MessagingTelemetry.RequireCurrentTenantId()`, czytane PRZED odpaleniem wlasnego child-spana) i zapisuje go jako `tenant-id` header. Wariant z istniejacymi headerami (relay z outboxa) czyta tenanta wprost z tych headerow - bez ambientnego stanu.
+- **Kafka → consumer/outbox**: `KafkaConsumerWorker` i `OutboxWorker` czytaja `tenant-id` z headera wiadomosci i tagują nim bezposrednio (`SetTag`) nowo tworzony `Activity` - zero automatycznej propagacji do spanow, ktorych nie tworzymy sami (ASP.NET Core/HttpClient/EF Core/Elastic.Transport nie dostają tego taga).
+- W skrocie: `tenant.id` to zwykly tag ustawiany jawnie na kazdym spanie, ktory sami tworzymy, plus pole w logach. Jedynym zrodlem prawdy dla propagacji miedzy serwisami jest header `tenant-id` - bez drugiego, rownoleglego kanalu do porownywania. Wykrywanie bugow typu "tenant mixing" (patrz ServiceC) odbywa sie przez query/alert na `tenant.id` w obrebie jednego `trace_id` (Tempo/Grafana), nie przez runtime-assercje w kodzie.
 
 ## Stack OTL
 
@@ -32,6 +31,8 @@
 
 ```powershell
 podman compose up -d --build --force-recreate
+
+podman compose up -d --build service-a service-b service-c service-d
 ```
 
 ## Testy
@@ -48,7 +49,7 @@ podman compose up -d --build --force-recreate
 * mozna zrobic SetStatus i RecordException na Trace'ach
 * tooling / dashboards / guidelines needed
   * no kusto => LogQL + PromQL + TraceQL
-* Kafka propaguje `ActivityContext`; Baggage nie jest używane.
+* Kafka propaguje `ActivityContext`; Baggage nie jest używane - tenant.id to zwykly tag + explicit `tenant-id` header
 * koszty ingestii, bez samplingu chyba mozliwe
 * time / memory costs for searching logs and traces
  * search traces by trace id or tags
