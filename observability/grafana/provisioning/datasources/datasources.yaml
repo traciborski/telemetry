@@ -10,6 +10,9 @@ datasources:
     editable: true
     jsonData:
       httpHeaderName1: X-Scope-OrgID
+      exemplarTraceIdDestinations:
+        - datasourceUid: tempo
+          name: trace_id
     secureJsonData:
       httpHeaderValue1: default
 
@@ -21,6 +24,13 @@ datasources:
     editable: true
     jsonData:
       httpHeaderName1: X-Scope-OrgID
+      derivedFields:
+        - datasourceUid: tempo
+          matcherType: label
+          matcherRegex: trace_id
+          name: TraceID
+          url: '$${__value.raw}'
+          urlDisplayLabel: 'View Trace'
     secureJsonData:
       httpHeaderValue1: default
 

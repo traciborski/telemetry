@@ -24,7 +24,7 @@ var elasticsearchUri = builder.Configuration["Elasticsearch:Uri"] ?? "http://ela
 var elasticsearchSettings = new ElasticsearchClientSettings(new Uri(elasticsearchUri)).DefaultIndex("orders-processed");
 builder.Services.AddSingleton(new ElasticsearchClient(elasticsearchSettings));
 
-builder.Services.AddOpenTelemetry().WithTracing(tracing => tracing.AddSource("Elastic.Transport"));
+builder.Services.AddOpenTelemetry().WithTracing(tracing => tracing.AddSource("Elastic.Transport").AddSource("Polly"));
 
 builder.Services.AddHostedService<OrderProcessedConsumer>();
 builder.WebHost.UseUrls("http://*:8080");

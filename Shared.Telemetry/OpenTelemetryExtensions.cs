@@ -40,10 +40,13 @@ public static class OpenTelemetryExtensions
             .WithTracing(tracing => tracing
                 .AddSource(serviceName)
                 .AddSource(KafkaActivitySourceName)
+                .AddSource("Polly")
                 .AddAspNetCoreInstrumentation()
                 .AddHttpClientInstrumentation()
+                .AddProcessor(new TenantEnrichmentProcessor())
                 .AddOtlpExporter(o => o.Endpoint = otlpUri))
             .WithMetrics(metrics => metrics
+                .SetExemplarFilter(ExemplarFilterType.TraceBased)
                 .AddMeter(KafkaActivitySourceName)
                 .AddAspNetCoreInstrumentation()
                 .AddHttpClientInstrumentation()

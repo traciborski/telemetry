@@ -35,6 +35,9 @@ ingester:
       store: memberlist
     replication_factor: 1
 
+limits:
+  max_global_exemplars_per_user: 100000
+
 ruler_storage:
   backend: azure
   azure:

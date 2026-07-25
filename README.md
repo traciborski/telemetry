@@ -57,3 +57,19 @@ podman compose up -d --build service-a service-b service-c service-d
 * multi-tenancy?
 * czasem tracing mozna wylaczac
 * mozna miec customowe metryki
+* exemplare
+* exclude'y
+* 
+
+## Słowniczek
+ActivitySource - zrodlo ktore trzeba zarejestrowac
+Activity — To jest Twój Span
+ActivityContext — Dowód osobisty śladu, albo paszport
+Baggage — Bagaż podręczny
+PropagationContext = ActivityContext + Baggage
+Exemplar - kładka miedzy trace'ami a metrykami
+
+### Konwencje w kodzie
+InjectTraceContext = przywracamy przerwany trace  
+ExtractTraceContext = zrzucamy trace do slownika czy headera
+
