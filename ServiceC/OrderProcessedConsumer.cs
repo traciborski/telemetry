@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Shared.Messaging;
 using Shared.Messaging.Contracts;
 using Elastic.Clients.Elasticsearch;
@@ -27,8 +28,14 @@ public sealed class OrderProcessedConsumer : KafkaConsumerWorker<OrderProcessedM
         await Task.Yield();
 
         _logger.LogInformation("Forwarding processed order {OrderId} ({Product} x{Quantity}) to ServiceD", message.OrderId, message.Product, message.Quantity);
+
+        // ensure the bug
+        using var forwardActivity = MessagingTelemetry.ActivitySource.StartActivity("forward_to_service_d", ActivityKind.Internal);
+        forwardActivity?.SetTag(MessagingTelemetry.TenantIdAttributeName, _tenantAccessor.TenantId);
+
         var client = _httpClientFactory.CreateClient("ServiceD");
-        client.DefaultRequestHeaders.Add("tenant-id", _tenantAccessor.TenantId);
+        // client.DefaultRequestHeaders.Remove("tenant-id");
+        // client.DefaultRequestHeaders.Add("tenant-id", _tenantAccessor.TenantId);
         var response = await client.PostAsJsonAsync("/notifications", message, cancellationToken);
         response.EnsureSuccessStatusCode();
         _logger.LogInformation("ServiceD acknowledged order {OrderId}", message.OrderId);

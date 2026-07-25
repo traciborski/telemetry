@@ -53,12 +53,12 @@ public static class TenantTelemetryExtensions
         return string.IsNullOrWhiteSpace(candidate) ? null : candidate;
     }
 
+    // czy to ma sens? lepiej chyba tylko monitorowac
     private sealed class TenantHeaderPropagationHandler : DelegatingHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
-            var tenantId = Activity.Current?.GetTagItem(TenantIdAttributeName) as string
-                ?? throw new InvalidOperationException($"Missing required tenant header '{TenantIdHeaderName}'.");
+            var tenantId = Activity.Current?.GetTagItem(TenantIdAttributeName) as string ?? throw new InvalidOperationException($"Missing required tenant header '{TenantIdHeaderName}'.");
             request.Headers.Remove(TenantIdHeaderName);
             request.Headers.TryAddWithoutValidation(TenantIdHeaderName, tenantId);
             return base.SendAsync(request, cancellationToken);
