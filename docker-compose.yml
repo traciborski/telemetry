@@ -226,7 +226,7 @@ services:
       dockerfile: ServiceA/Dockerfile
     container_name: service-a
     ports:
-      - "8081:8080"
+      - "8091:8080" # debug: direct access bypassing envoy
     environment:
       - Kafka__BootstrapServers=redpanda:9092
       - Otel__Endpoint=http://otel-collector:4317
@@ -239,6 +239,19 @@ services:
         condition: service_started
       sqlserver:
         condition: service_healthy
+
+  envoy:
+    image: envoyproxy/envoy:v1.31.2
+    container_name: envoy
+    volumes:
+      - ./observability/envoy.yaml:/etc/envoy/envoy.yaml
+    ports:
+      - "8081:8080" # public entrypoint for service-a, was previously service-a's own mapping
+    depends_on:
+      service-a:
+        condition: service_started
+      otel-collector:
+        condition: service_started
 
   service-b:
     build:
