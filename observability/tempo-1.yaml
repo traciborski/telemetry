@@ -1,0 +1,40 @@
+multitenancy_enabled: true
+
+server:
+  http_listen_port: 3200
+
+distributor:
+  receivers:
+    otlp:
+      protocols:
+        grpc:
+          endpoint: 0.0.0.0:4317
+        http:
+          endpoint: 0.0.0.0:4318
+
+ingester:
+  max_block_duration: 5m
+
+compactor:
+  compaction:
+    block_retention: 24h
+
+storage:
+  trace:
+    block:
+      version: vParquet4
+      parquet_dedicated_columns:
+        - name: team
+          type: string
+          scope: resource
+        - name: tenant.id
+          type: string
+          scope: resource
+    backend: azure
+    azure:
+      storage_account_name: devstoreaccount1
+      storage_account_key: Eby8vdM02xNOcqFlqUwJPLlmEtlCDXJ1OUzFT50uSRZ6IFsuFq2UVErCz4I6tq/K1SZFPTOtr/KBHBeksoGMGw==
+      container_name: tempo-traces-1
+      endpoint_suffix: azurite:10000
+    wal:
+      path: /var/tempo/wal

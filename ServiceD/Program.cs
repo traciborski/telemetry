@@ -15,6 +15,7 @@ builder.Services.AddOpenTelemetry().WithTracing(tracing => tracing.AddEntityFram
 builder.WebHost.UseUrls("http://*:8080");
 var app = builder.Build();
 app.UseTenantTelemetry();
+app.UseRequestPayloadTelemetry();
 
 app.MapPost("/notifications", async ([FromHeader(Name = "tenant-id")] string tenantId, OrderProcessedMessage message, AppDbContext db, ILogger<Program> logger) =>
 {

@@ -30,6 +30,7 @@ builder.Services.AddHostedService<OrderProcessedConsumer>();
 builder.WebHost.UseUrls("http://*:8080");
 var app = builder.Build();
 app.UseTenantTelemetry();
+app.UseRequestPayloadTelemetry();
 
 app.MapGet("/health", () => Results.Ok("healthy"));
 app.Run();

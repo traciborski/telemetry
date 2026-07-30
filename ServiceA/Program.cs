@@ -25,6 +25,7 @@ builder.Services.AddHostedService<OutboxWorker<AppDbContext>>();
 builder.WebHost.UseUrls("http://*:8080");
 var app = builder.Build();
 app.UseTenantTelemetry();
+app.UseRequestPayloadTelemetry();
 
 using (var scope = app.Services.CreateScope())
 {

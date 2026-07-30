@@ -34,7 +34,7 @@ storage:
     azure:
       storage_account_name: devstoreaccount1
       storage_account_key: Eby8vdM02xNOcqFlqUwJPLlmEtlCDXJ1OUzFT50uSRZ6IFsuFq2UVErCz4I6tq/K1SZFPTOtr/KBHBeksoGMGw==
-      container_name: tempo-traces
+      container_name: tempo-traces-2
       endpoint_suffix: azurite:10000
     wal:
       path: /var/tempo/wal

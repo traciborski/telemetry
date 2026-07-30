@@ -23,9 +23,16 @@
 
 | Sygnał  | Backend | Storage | UI 
 |---------|---------|---------|-------------------
-| Traces  | Tempo   | Blobs   | Grafana 
+| Traces  | Tempo (`tempo-1` + `tempo-2`) | Blobs   | Grafana 
 | Logs    | Loki    | Blobs   | Grafana 
 | Metrics | Mimir   | Blobs   | Grafana 
+
+### Dwa backendy Tempo (tempo_1 / tempo_2)
+Każdy request HTTP taguje swój span atrybutem `payload` (metoda, path, headery, body) - patrz `Shared.Telemetry.RequestPayloadTelemetryExtensions.UseRequestPayloadTelemetry()`. Kolektor OTel routuje trace'y na podstawie obecności tego taga:
+- span **bez** `payload` -> tylko do `tempo-1` (bez zmian),
+- span **z** `payload` -> do `tempo-1` (z wyciętym tagiem `payload`) ORAZ do `tempo-2` (pełny, z payloadem).
+
+W Grafanie skonfigurowane są dwa źródła danych Tempo: `Tempo` (tempo-1, zredagowany) i `Tempo 2` (tempo-2, pełny payload).
 
 ## Uruchamianie
 

@@ -18,6 +18,25 @@ processors:
       - key: environment
         value: poc
         action: upsert
+  # Keeps only spans that DON'T carry a 'payload' attribute (destined for tempo_1 as-is).
+  filter/no_payload:
+    error_mode: ignore
+    traces:
+      span:
+        - 'attributes["payload"] != nil'
+  # Keeps only spans that DO carry a 'payload' attribute.
+  filter/has_payload:
+    error_mode: ignore
+    traces:
+      span:
+        - 'attributes["payload"] == nil'
+  # Strips the 'payload' attribute before sending the (redacted) copy to tempo_1.
+  transform/redact_payload:
+    error_mode: ignore
+    trace_statements:
+      - context: span
+        statements:
+          - delete_key(attributes, "payload")
 
 extensions:
   headers_setter:
@@ -27,9 +46,17 @@ extensions:
         default_value: default
 
 exporters:
-  # Traces -> Tempo, native OTLP receiver.
-  otlp/tempo:
-    endpoint: tempo:4317
+  # Traces -> tempo_1, native OTLP receiver. Receives every span, but with 'payload' redacted.
+  otlp/tempo1:
+    endpoint: tempo-1:4317
+    tls:
+      insecure: true
+    auth:
+      authenticator: headers_setter
+
+  # Traces -> tempo_2, native OTLP receiver. Receives only spans carrying 'payload', unredacted.
+  otlp/tempo2:
+    endpoint: tempo-2:4317
     tls:
       insecure: true
     auth:
@@ -57,10 +84,21 @@ exporters:
 service:
   extensions: [headers_setter]
   pipelines:
-    traces:
+    # Spans without 'payload' -> forwarded as-is to tempo_1 only.
+    traces/tempo1_no_payload:
       receivers: [otlp]
-      processors: [batch, resource]
-      exporters: [otlp/tempo, debug]
+      processors: [batch, resource, filter/no_payload]
+      exporters: [otlp/tempo1, debug]
+    # Spans with 'payload' -> redacted copy to tempo_1.
+    traces/tempo1_redacted:
+      receivers: [otlp]
+      processors: [batch, resource, filter/has_payload, transform/redact_payload]
+      exporters: [otlp/tempo1, debug]
+    # Spans with 'payload' -> full, unredacted copy to tempo_2.
+    traces/tempo2_full:
+      receivers: [otlp]
+      processors: [batch, resource, filter/has_payload]
+      exporters: [otlp/tempo2, debug]
     metrics:
       receivers: [otlp]
       processors: [batch, resource]

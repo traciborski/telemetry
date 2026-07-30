@@ -73,7 +73,6 @@ public sealed class OutboxWorker<TDbContext>(IServiceScopeFactory scopeFactory, 
 
         using var activity = MessagingTelemetry.ActivitySource.StartActivity($"{message.Topic} outbox relay", ActivityKind.Internal, parentContext);
         activity?.SetTag(MessagingTelemetry.TenantIdAttributeName, tenantId);
-
         activity?.SetTag("messaging.destination.name", message.Topic);
         activity?.SetTag("messaging.kafka.message.key", message.Key);
         activity?.SetTag("outbox.message.id", message.Id);
