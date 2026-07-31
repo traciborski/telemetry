@@ -34,6 +34,19 @@ Każdy request HTTP taguje swój span atrybutem `payload` (metoda, path, headery
 
 W Grafanie skonfigurowane są dwa źródła danych Tempo: `Tempo` (tempo-1, zredagowany) i `Tempo 2` (tempo-2, pełny payload).
 
+### Envoy przed ServiceA
+Cały zewnętrzny ruch do ServiceA idzie przez `envoy` (port `8081`, wcześniej należący do samego ServiceA; ServiceA ma teraz dodatkowo debugowy port `8091` z pominięciem Envoya). Envoy ma wbudowany tracer `envoy.tracers.opentelemetry`, który eksportuje span bezpośrednio (OTLP/gRPC) do `otel-collector:4317`:
+- brak nagłówka `traceparent` w requeście -> Envoy zaczyna nowy trace (root span `service.name=envoy-service-a`),
+- `traceparent` obecny -> Envoy dołącza się jako kolejny span w tym samym trace i propaguje go dalej do ServiceA.
+
+Ruch między pozostałymi serwisami (Kafka, ServiceC → ServiceD) nie przechodzi przez Envoya.
+
+Envoy loguje też access logi (JSON) na stdout z czasem trwania requestu (`duration_ms`, czas z access logów Envoya - osobny od czasu trwania widocznego w trace/Tempo, choć wartości są zbliżone):
+```powershell
+podman logs -f envoy
+```
+Przykładowy wpis: `{"method":"POST","path":"/orders","response_code":202,"duration_ms":24,"upstream_service_time_ms":"23","traceparent":"00-...-...-01", ...}`.
+
 ## Uruchamianie
 
 ```powershell
