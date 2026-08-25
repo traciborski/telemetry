@@ -37,6 +37,21 @@ services:
       - "8085:8080"
     depends_on:
       - redpanda
+  
+  akhq:
+    image: tchiotludo/akhq:latest
+    container_name: akhq
+    environment:
+      AKHQ_CONFIGURATION: |
+        akhq:
+          connections:
+            redpanda:
+              properties:
+                bootstrap.servers: "redpanda:9092"
+    ports:
+      - "11111:8080"
+    depends_on:
+      - redpanda
 
   azurite:
     image: mcr.microsoft.com/azure-storage/azurite:latest
@@ -124,6 +139,24 @@ services:
       - "1433:1433"
     volumes:
       - sqlserver-data:/var/opt/mssql
+    healthcheck:
+      test: >
+        /opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P "$$MSSQL_SA_PASSWORD" -Q "SELECT 1" -b -o /dev/null ||
+        /opt/mssql-tools/bin/sqlcmd -S localhost -U sa -P "$$MSSQL_SA_PASSWORD" -Q "SELECT 1" -b -o /dev/null
+      interval: 10s
+      retries: 20
+      start_period: 20s
+
+  sqlserver-metis:
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    container_name: sqlserver-metis
+    environment:
+      - ACCEPT_EULA=Y
+      - MSSQL_SA_PASSWORD=YourStrong!Passw0rd
+    ports:
+      - "1434:1433"
+    volumes:
+      - sqlserver-metis-data:/var/opt/mssql
     healthcheck:
       test: >
         /opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P "$$MSSQL_SA_PASSWORD" -Q "SELECT 1" -b -o /dev/null ||
@@ -313,6 +346,7 @@ volumes:
   redis-data:
   elasticsearch-data:
   sqlserver-data:
+  sqlserver-metis-data:
   tempo-1-data:
   tempo-2-data:
   loki-data:
