@@ -9,6 +9,7 @@
 - **ServiceD** - `POST /notifications`, ~1/10 requestów rzuca wyjątek (500), reszta odpytuje SQL Server (`SELECT GETDATE()`).
 - **Shared.Telemetry** - konfiguracja OTel (logi/trace/metryki, eksport OTLP) dla wszystkich serwisów.
 - **Shared.Messaging** - kontrakty + `KafkaProducer`/`KafkaConsumerBackgroundService<T>` z propagacją trace-context.
+- **Shared.Messaging2** - alternatywny producer/consumer (`KafkaProducer2`/`KafkaConsumerWorker2<T>`) oparty o bibliotekę [KafkaFlow](https://github.com/Farfetch/kafkaflow) zamiast gołego `Confluent.Kafka`. Osobny projekt, bo KafkaFlow ma inny model (jeden wspólny bus/`AddKafka` per proces, własną abstrakcję headerów `IMessageHeaders`) i inny zestaw zależności - `MessagingTelemetryMiddleware` odtwarza konwencje z `MessagingTelemetry` (ten sam ActivitySource `Messaging.Kafka`, te same tagi) dla spójnych dashboardów, ale sam adapter do headerów KafkaFlow musiał powstać od nowa. Na razie tylko biblioteka, nieużywana w żadnym serwisie.
 - **Shared.Outbox** - transactional outbox
 
 ## multi tenancy
