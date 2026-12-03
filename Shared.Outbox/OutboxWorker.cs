@@ -9,21 +9,13 @@ using Shared.Messaging;
 
 namespace Shared.Outbox;
 
-public sealed class OutboxWorker<TDbContext>(IServiceScopeFactory scopeFactory, KafkaProducer producer)
-    : BackgroundService
+public sealed class OutboxWorker<TDbContext>(IServiceScopeFactory scopeFactory, KafkaProducer producer) : BackgroundService
     where TDbContext : DbContext, IOutboxDbContext
 {
     private static readonly TimeSpan PollInterval = TimeSpan.FromMilliseconds(100);
     private const int BatchSize = 20;
-
     private static double _oldestPendingAgeSeconds;
-
-    private static readonly ObservableGauge<double> OldestPendingAgeGauge = OutboxTelemetry.Meter.CreateObservableGauge(
-        "outbox.oldest_pending_age",
-        () => _oldestPendingAgeSeconds,
-        unit: "s",
-        description: "Age of the oldest unpublished outbox message; 0 when the outbox is empty.",
-        tags: [new KeyValuePair<string, object?>("db.context", typeof(TDbContext).Name)]);
+    private static readonly ObservableGauge<double> OldestPendingAgeGauge = OutboxTelemetry.Track(() => _oldestPendingAgeSeconds);
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -77,8 +69,10 @@ public sealed class OutboxWorker<TDbContext>(IServiceScopeFactory scopeFactory, 
     private async Task<bool> RelayMessageAsync(TDbContext db, TransactionalOutbox message, CancellationToken stoppingToken)
     {
         var parentContext = MessagingTelemetry.ExtractTraceContext(message.Headers);
-        using var activity = MessagingTelemetry.ActivitySource.StartActivity($"{message.Topic} outbox relay", ActivityKind.Internal, parentContext);
+        var tenantId = MessagingHelper.GetTenantId(message.Headers);
 
+        using var activity = MessagingTelemetry.ActivitySource.StartActivity($"{message.Topic} outbox relay", ActivityKind.Internal, parentContext);
+        activity?.SetTag(MessagingTelemetry.TenantIdAttributeName, tenantId);
         activity?.SetTag("messaging.destination.name", message.Topic);
         activity?.SetTag("messaging.kafka.message.key", message.Key);
         activity?.SetTag("outbox.message.id", message.Id);

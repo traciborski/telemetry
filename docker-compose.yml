@@ -37,6 +37,21 @@ services:
       - "8085:8080"
     depends_on:
       - redpanda
+  
+  akhq:
+    image: tchiotludo/akhq:latest
+    container_name: akhq
+    environment:
+      AKHQ_CONFIGURATION: |
+        akhq:
+          connections:
+            redpanda:
+              properties:
+                bootstrap.servers: "redpanda:9092"
+    ports:
+      - "11111:8080"
+    depends_on:
+      - redpanda
 
   azurite:
     image: mcr.microsoft.com/azure-storage/azurite:latest
@@ -64,7 +79,8 @@ services:
       "az storage container create --name loki-chunks --connection-string \"$$AZURE_STORAGE_CONNECTION_STRING\" &&
        az storage container create --name mimir-blocks --connection-string \"$$AZURE_STORAGE_CONNECTION_STRING\" &&
        az storage container create --name mimir-ruler --connection-string \"$$AZURE_STORAGE_CONNECTION_STRING\" &&
-       az storage container create --name tempo-traces --connection-string \"$$AZURE_STORAGE_CONNECTION_STRING\""
+       az storage container create --name tempo-traces-1 --connection-string \"$$AZURE_STORAGE_CONNECTION_STRING\" &&
+       az storage container create --name tempo-traces-2 --connection-string \"$$AZURE_STORAGE_CONNECTION_STRING\""
     environment:
       - AZURE_STORAGE_CONNECTION_STRING=DefaultEndpointsProtocol=http;AccountName=devstoreaccount1;AccountKey=Eby8vdM02xNOcqFlqUwJPLlmEtlCDXJ1OUzFT50uSRZ6IFsuFq2UVErCz4I6tq/K1SZFPTOtr/KBHBeksoGMGw==;BlobEndpoint=http://azurite:10000/devstoreaccount1;
 
@@ -131,6 +147,24 @@ services:
       retries: 20
       start_period: 20s
 
+  sqlserver-metis:
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    container_name: sqlserver-metis
+    environment:
+      - ACCEPT_EULA=Y
+      - MSSQL_SA_PASSWORD=YourStrong!Passw0rd
+    ports:
+      - "1434:1433"
+    volumes:
+      - sqlserver-metis-data:/var/opt/mssql
+    healthcheck:
+      test: >
+        /opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P "$$MSSQL_SA_PASSWORD" -Q "SELECT 1" -b -o /dev/null ||
+        /opt/mssql-tools/bin/sqlcmd -S localhost -U sa -P "$$MSSQL_SA_PASSWORD" -Q "SELECT 1" -b -o /dev/null
+      interval: 10s
+      retries: 20
+      start_period: 20s
+
   otel-collector:
     image: otel/opentelemetry-collector-contrib:latest
     container_name: otel-collector
@@ -141,19 +175,37 @@ services:
       - "4317:4317"
       - "4318:4318"
     depends_on:
-      - tempo
-      - loki
-      - mimir
+      tempo-1:
+        condition: service_started
+      tempo-2:
+        condition: service_started
+      loki:
+        condition: service_started
+      mimir:
+        condition: service_started
 
-  tempo:
+  tempo-1:
     image: docker.io/grafana/tempo:2.6.1
-    container_name: tempo
+    container_name: tempo-1
     command: ["-config.file=/etc/tempo.yaml"]
     volumes:
-      - ./observability/tempo.yaml:/etc/tempo.yaml
-      - tempo-data:/var/tempo 
+      - ./observability/tempo-1.yaml:/etc/tempo.yaml
+      - tempo-1-data:/var/tempo
     ports:
-      - "3200:3200" 
+      - "3200:3200"
+    depends_on:
+      azurite-init:
+        condition: service_completed_successfully
+
+  tempo-2:
+    image: docker.io/grafana/tempo:2.6.1
+    container_name: tempo-2
+    command: ["-config.file=/etc/tempo.yaml"]
+    volumes:
+      - ./observability/tempo-2.yaml:/etc/tempo.yaml
+      - tempo-2-data:/var/tempo
+    ports:
+      - "3201:3200"
     depends_on:
       azurite-init:
         condition: service_completed_successfully
@@ -197,7 +249,8 @@ services:
       - ./observability/grafana/provisioning:/etc/grafana/provisioning
     depends_on:
       - loki
-      - tempo
+      - tempo-1
+      - tempo-2
       - mimir
 
   service-a:
@@ -206,7 +259,7 @@ services:
       dockerfile: ServiceA/Dockerfile
     container_name: service-a
     ports:
-      - "8081:8080"
+      - "8091:8080" # debug: direct access bypassing envoy
     environment:
       - Kafka__BootstrapServers=redpanda:9092
       - Otel__Endpoint=http://otel-collector:4317
@@ -219,6 +272,19 @@ services:
         condition: service_started
       sqlserver:
         condition: service_healthy
+
+  envoy:
+    image: envoyproxy/envoy:v1.31.2
+    container_name: envoy
+    volumes:
+      - ./observability/envoy.yaml:/etc/envoy/envoy.yaml
+    ports:
+      - "8081:8080" # public entrypoint for service-a, was previously service-a's own mapping
+    depends_on:
+      service-a:
+        condition: service_started
+      otel-collector:
+        condition: service_started
 
   service-b:
     build:
@@ -280,6 +346,8 @@ volumes:
   redis-data:
   elasticsearch-data:
   sqlserver-data:
-  tempo-data:
+  sqlserver-metis-data:
+  tempo-1-data:
+  tempo-2-data:
   loki-data:
   mimir-data:

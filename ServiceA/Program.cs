@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using OpenTelemetry.Trace;
 using ServiceA;
@@ -9,8 +10,7 @@ using Shared.Telemetry;
 
 var builder = WebApplication.CreateBuilder(args);
 builder.AddServiceTelemetry("ServiceA");
-builder.Services.AddSingleton(sp =>
-    new KafkaProducer(builder.Configuration["Kafka:BootstrapServers"]));
+builder.Services.AddSingleton(sp => new KafkaProducer(builder.Configuration["Kafka:BootstrapServers"]));
 
 var sqlConnectionString =
     builder.Configuration["Sql:ConnectionString"] ?? throw new Exception("no sql connection string");
@@ -19,11 +19,13 @@ builder.Services
 builder.Services
     .AddOpenTelemetry()
     .WithTracing(x => x.AddEntityFrameworkCoreInstrumentation())
-    .WithMetrics(x => x.AddMeter(OutboxTelemetry.MeterName, OrdersTelemetry.MeterName));
+    .WithMetrics(x => x.AddMeter(OutboxTelemetry.MeterName, OrdersMetrics.MeterName));
 builder.Services.AddHostedService<OutboxWorker<AppDbContext>>();
 
 builder.WebHost.UseUrls("http://*:8080");
 var app = builder.Build();
+app.UseTenantTelemetry();
+app.UseRequestPayloadTelemetry();
 
 using (var scope = app.Services.CreateScope())
 {
@@ -31,7 +33,7 @@ using (var scope = app.Services.CreateScope())
 }
 
 app.MapPost("/orders",
-    async (OrderRequest request, AppDbContext db, ILogger<Program> logger, CancellationToken cancellationToken) =>
+    async ([FromHeader(Name = "tenant-id")] string tenantId, OrderRequest request, AppDbContext db, ILogger<Program> logger, CancellationToken cancellationToken) =>
     {
         var message = new OrderCreatedMessage(Guid.NewGuid(), request.Product, request.Quantity, DateTimeOffset.UtcNow);
         logger.LogInformation("Order for {Product} x {Quantity} - {OrderId}", request.Product, request.Quantity, message.OrderId);
@@ -50,18 +52,20 @@ app.MapPost("/orders",
             Key = message.OrderId.ToString(),
             Payload = JsonSerializer.Serialize(message),
             CreatedAt = message.CreatedAt,
+            Headers = new() { ["tenant-id"] = tenantId }
         };
+
         MessagingTelemetry.InjectTraceContext(outboxMessage.Headers);
 
-        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
         db.Orders.Add(order);
         db.OutboxMessages.Add(outboxMessage);
         await db.SaveChangesAsync(cancellationToken);
-        await transaction.CommitAsync(cancellationToken);
 
-        OrdersTelemetry.OrdersCreated.Add(1, new KeyValuePair<string, object?>("product", request.Product));
+        OrdersMetrics.Increment(request.Product);
 
         return Results.Accepted(value: new { message.OrderId });
     });
+
 app.MapGet("/health", () => Results.Ok("healthy"));
+
 app.Run();

@@ -8,6 +8,13 @@ datasources:
     url: http://mimir:9009/prometheus
     isDefault: true
     editable: true
+    jsonData:
+      httpHeaderName1: X-Scope-OrgID
+      exemplarTraceIdDestinations:
+        - datasourceUid: tempo
+          name: trace_id
+    secureJsonData:
+      httpHeaderValue1: default
 
   - name: Loki
     type: loki
@@ -15,14 +22,26 @@ datasources:
     access: proxy
     url: http://loki:3100
     editable: true
+    jsonData:
+      httpHeaderName1: X-Scope-OrgID
+      derivedFields:
+        - datasourceUid: tempo
+          matcherType: label
+          matcherRegex: trace_id
+          name: TraceID
+          url: '$${__value.raw}'
+          urlDisplayLabel: 'View Trace'
+    secureJsonData:
+      httpHeaderValue1: default
 
   - name: Tempo
     type: tempo
     uid: tempo
     access: proxy
-    url: http://tempo:3200
+    url: http://tempo-1:3200
     editable: true
     jsonData:
+      httpHeaderName1: X-Scope-OrgID
       tracesToLogsV2:
         datasourceUid: loki
         filterByTraceID: true
@@ -31,9 +50,40 @@ datasources:
             value: service_name
           - key: team
             value: team
+          - key: tenant.id
+            value: tenant_id
       tracesToMetrics:
         datasourceUid: mimir
       serviceMap:
         datasourceUid: mimir
       nodeGraph:
         enabled: true
+    secureJsonData:
+      httpHeaderValue1: default
+
+  - name: Tempo 2
+    type: tempo
+    uid: tempo2
+    access: proxy
+    url: http://tempo-2:3200
+    editable: true
+    jsonData:
+      httpHeaderName1: X-Scope-OrgID
+      tracesToLogsV2:
+        datasourceUid: loki
+        filterByTraceID: true
+        tags:
+          - key: service.name
+            value: service_name
+          - key: team
+            value: team
+          - key: tenant.id
+            value: tenant_id
+      tracesToMetrics:
+        datasourceUid: mimir
+      serviceMap:
+        datasourceUid: mimir
+      nodeGraph:
+        enabled: true
+    secureJsonData:
+      httpHeaderValue1: default

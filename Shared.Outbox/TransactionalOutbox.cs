@@ -4,13 +4,13 @@ public class TransactionalOutbox
 {
     public long Id { get; set; }
 
-    public required string Topic { get; set; }
+    public required string Topic { get; init; }
 
-    public string? Key { get; set; }
+    public required string? Key { get; init; }
 
-    public required string Payload { get; set; }
+    public required string Payload { get; init; }
 
-    public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
+    public required DateTimeOffset CreatedAt { get; init; }
 
-    public Dictionary<string, string> Headers { get; } = new Dictionary<string, string>();
+    public required Dictionary<string, string> Headers { get; init; } 
 }

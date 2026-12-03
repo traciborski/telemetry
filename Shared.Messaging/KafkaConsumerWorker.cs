@@ -30,7 +30,7 @@ public abstract class KafkaConsumerWorker<TValue> : BackgroundService
         }).Build();
     }
 
-    protected abstract Task Handle(TValue message, CancellationToken cancellationToken);
+    protected abstract Task Handle(string tenantId, TValue message, CancellationToken cancellationToken);
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -114,7 +114,10 @@ public abstract class KafkaConsumerWorker<TValue> : BackgroundService
     private async Task<MessageProcessingResult> ProcessMessage(ConsumeResult<string, string> result, CancellationToken stoppingToken)
     {
         var parentContext = MessagingTelemetry.ExtractTraceContext(result.Message.Headers);
+        var tenantId = MessagingHelper.GetTenantId(result.Message.Headers);
+
         using var activity = MessagingTelemetry.ActivitySource.StartActivity($"{_topic} process", ActivityKind.Consumer, parentContext);
+        activity?.SetTag(MessagingTelemetry.TenantIdAttributeName, tenantId);
 
         activity?.SetTag("messaging.system", "kafka");
         activity?.SetTag("messaging.destination.name", _topic);
@@ -123,9 +126,8 @@ public abstract class KafkaConsumerWorker<TValue> : BackgroundService
 
         try
         {
-            var value = JsonSerializer.Deserialize<TValue>(result.Message.Value)
-                ?? throw new InvalidOperationException($"Could not deserialize message from topic {_topic}");
-            await Handle(value, stoppingToken);
+            var value = JsonSerializer.Deserialize<TValue>(result.Message.Value) ?? throw new InvalidOperationException($"Could not deserialize message from topic {_topic}");
+            await Handle(tenantId, value, stoppingToken);
             return new MessageProcessingResult(result, Succeeded: true);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)

@@ -17,20 +17,18 @@ public sealed class KafkaProducer : IDisposable
         }).Build();
     }
 
-    public async Task PublishAsync(string topic, string? key, object value, CancellationToken cancellationToken)
+    public async Task PublishAsync(string topic, string? key, object value, Dictionary<string, string> headers, CancellationToken cancellationToken)
     {
-        using var activity = MessagingTelemetry.ActivitySource.StartActivity($"{topic} publish", ActivityKind.Producer);
-        activity?.SetTag("messaging.kafka.outbox_relayed", false);
-        var headers = new Headers();
-        MessagingTelemetry.InjectTraceContext(activity, headers);
-
-        await ProduceAsync(topic, key, value, headers, activity, cancellationToken);
+        await PublishAsync(topic, key, value, MessagingHelper.ToKafkaHeaders(headers), cancellationToken);
     }
 
     public async Task PublishAsync(string topic, string? key, object value, Headers headers, CancellationToken cancellationToken)
     {
+        var tenantId = MessagingHelper.GetTenantId(headers);
         var parentContext = MessagingTelemetry.ExtractTraceContext(headers);
+
         using var activity = MessagingTelemetry.ActivitySource.StartActivity($"{topic} publish", ActivityKind.Producer, parentContext);
+        activity?.SetTag(MessagingTelemetry.TenantIdAttributeName, tenantId);
         activity?.SetTag("messaging.kafka.outbox_relayed", true);
         MessagingTelemetry.InjectTraceContext(activity, headers);
 
