@@ -1,95 +1,61 @@
 # Telemetry POC
 
-4 serwisy + pełny stos Grafany (Loki/Tempo/Mimir na Azure Blob/Azurite) + Kafka + Redis + Elasticsearch + SQL Server.
+A local observability demo that follows an order across four .NET 10 services, Kafka (Redpanda), and HTTP. The OpenTelemetry Collector sends traces to Tempo, logs to Loki, and metrics to Mimir. Grafana lets you explore all three; Azurite emulates Azure Blob Storage for the telemetry backends.
 
-## Flow
-- **ServiceA** - `POST /orders {product, quantity}` → persists Order + OutboxMessage in SQL Server (one transaction) → background `OutboxPublisherService<AppDbContext>` (from `Shared.Outbox`) polls and publishes `orders.created` to Kafka (transactional outbox pattern).
-- **ServiceB** - konsumuje `orders.created`, podbija licznik w Redisie, publikuje `orders.processed`.
-- **ServiceC** - konsumuje `orders.processed`, woła ServiceD (z retry), indeksuje w Elasticsearch, ma buga z mieszaniem tenantow.
-- **ServiceD** - `POST /notifications`, ~1/10 requestów rzuca wyjątek (500), reszta odpytuje SQL Server (`SELECT GETDATE()`).
-- **Shared.Telemetry** - konfiguracja OTel (logi/trace/metryki, eksport OTLP) dla wszystkich serwisów.
-- **Shared.Messaging** - kontrakty + `KafkaProducer`/`KafkaConsumerBackgroundService<T>` z propagacją trace-context.
-- **Shared.Outbox** - transactional outbox
+## Run locally
 
-## multi tenancy
-- **Wymagany header**: kazdy request HTTP musi miec `tenant-id` (poza `/health`). `TenantTelemetryExtensions.UseTenantTelemetry()` czyta go i rzuca wyjatek jak go nie ma - zadnego domyslnego tenanta.
-- **Gdzie sie to ustawia**: wartosc headera ląduje jako tag na aktualnym `Activity` (`tenant.id`) i w `logger.BeginScope` - bez OTel Baggage, bez W3C `baggage` header. `tenant-id` header to jedyny kontrakt/zrodlo prawdy miedzy serwisami.
-- **HTTP → HTTP**: `AddTenantPropagation()` na wychodzacym `HttpClient` czyta tag `tenant.id` z aktualnie aktywnego `Activity` i nadpisuje nim `tenant-id` w wychodzacym requescie (ServiceC → ServiceD), nieważne co tam bylo wczesniej.
-- **HTTP/worker → Kafka**: `KafkaProducer.PublishAsync` bez headerow (nowa wiadomosc) czyta tenanta z tagu na aktualnym spanie (`MessagingTelemetry.RequireCurrentTenantId()`, czytane PRZED odpaleniem wlasnego child-spana) i zapisuje go jako `tenant-id` header. Wariant z istniejacymi headerami (relay z outboxa) czyta tenanta wprost z tych headerow - bez ambientnego stanu.
-- **Kafka → consumer/outbox**: `KafkaConsumerWorker` i `OutboxWorker` czytaja `tenant-id` z headera wiadomosci i tagują nim bezposrednio (`SetTag`) nowo tworzony `Activity` - zero automatycznej propagacji do spanow, ktorych nie tworzymy sami (ASP.NET Core/HttpClient/EF Core/Elastic.Transport nie dostają tego taga).
-- W skrocie: `tenant.id` to zwykly tag ustawiany jawnie na kazdym spanie, ktory sami tworzymy, plus pole w logach. Jedynym zrodlem prawdy dla propagacji miedzy serwisami jest header `tenant-id` - bez drugiego, rownoleglego kanalu do porownywania. Wykrywanie bugow typu "tenant mixing" (patrz ServiceC) odbywa sie przez query/alert na `tenant.id` w obrebie jednego `trace_id` (Tempo/Grafana), nie przez runtime-assercje w kodzie.
-
-## Stack OTL
-
-| Sygnał  | Backend | Storage | UI 
-|---------|---------|---------|-------------------
-| Traces  | Tempo (`tempo-1` + `tempo-2`) | Blobs   | Grafana 
-| Logs    | Loki    | Blobs   | Grafana 
-| Metrics | Mimir   | Blobs   | Grafana 
-
-### Dwa backendy Tempo (tempo_1 / tempo_2)
-Każdy request HTTP taguje swój span atrybutem `payload` (metoda, path, headery, body) - patrz `Shared.Telemetry.RequestPayloadTelemetryExtensions.UseRequestPayloadTelemetry()`. Kolektor OTel routuje trace'y na podstawie obecności tego taga:
-- span **bez** `payload` -> tylko do `tempo-1` (bez zmian),
-- span **z** `payload` -> do `tempo-1` (z wyciętym tagiem `payload`) ORAZ do `tempo-2` (pełny, z payloadem).
-
-W Grafanie skonfigurowane są dwa źródła danych Tempo: `Tempo` (tempo-1, zredagowany) i `Tempo 2` (tempo-2, pełny payload).
-
-### Envoy przed ServiceA
-Cały zewnętrzny ruch do ServiceA idzie przez `envoy` (port `8081`, wcześniej należący do samego ServiceA; ServiceA ma teraz dodatkowo debugowy port `8091` z pominięciem Envoya). Envoy ma wbudowany tracer `envoy.tracers.opentelemetry`, który eksportuje span bezpośrednio (OTLP/gRPC) do `otel-collector:4317`:
-- brak nagłówka `traceparent` w requeście -> Envoy zaczyna nowy trace (root span `service.name=envoy-service-a`),
-- `traceparent` obecny -> Envoy dołącza się jako kolejny span w tym samym trace i propaguje go dalej do ServiceA.
-
-Ruch między pozostałymi serwisami (Kafka, ServiceC → ServiceD) nie przechodzi przez Envoya.
-
-Envoy loguje też access logi (JSON) na stdout z czasem trwania requestu (`duration_ms`, czas z access logów Envoya - osobny od czasu trwania widocznego w trace/Tempo, choć wartości są zbliżone):
-```powershell
-podman logs -f envoy
-```
-Przykładowy wpis: `{"method":"POST","path":"/orders","response_code":202,"duration_ms":24,"upstream_service_time_ms":"23","traceparent":"00-...-...-01", ...}`.
-
-## Uruchamianie
+Start Podman (including its VM on Windows or macOS) and make sure a Compose provider is installed. From the repository root:
 
 ```powershell
-podman compose up -d --build --force-recreate
-
-podman compose up -d --build service-a service-b service-c service-d
+podman compose up -d --build
 ```
 
-## Testy
+Once `http://localhost:8081/health` responds, submit an order through Envoy. The request returns HTTP `202 Accepted` with an order ID; downstream processing is asynchronous.
+
 ```powershell
-1..50 | ForEach-Object { Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:8081/orders" -ContentType "application/json" -Body '{"product":"Widget","quantity":3}' }
-
-1..200 | ForEach-Object { Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:8081/orders" -Headers @{"tenant-id" = (1..5 | Get-Random)} -ContentType "application/json" -Body (@{ product = "Widget-$(1..3 | Get-Random)"; quantity = (1..10 | Get-Random) } | ConvertTo-Json) }
+Invoke-RestMethod -Method Post -Uri 'http://localhost:8081/orders' `
+  -Headers @{ 'tenant-id' = 'tenant-a' } -ContentType 'application/json' `
+  -Body '{"product":"Widget","quantity":3}'
 ```
 
-## Podsumowanie
-* Libki nie powinny robic logow, tylko trace'y (a np replicator?)
-* OTel Span (in Traces) = AppInsights Dependency OR Request = .NET Activity
-* Serilog niepotrzebny
-* mozna zrobic SetStatus i RecordException na Trace'ach
-* tooling / dashboards / guidelines needed
-  * no kusto => LogQL + PromQL + TraceQL
-* Kafka propaguje `ActivityContext`; Baggage nie jest używane - tenant.id to zwykly tag + explicit `tenant-id` header
-* koszty ingestii, bez samplingu chyba mozliwe
-* time / memory costs for searching logs and traces
- * search traces by trace id or tags
- * search logs by indexed fields (defined in default_resource_attributes_as_index_labels or custom)
-* multi-tenancy?
-* czasem tracing mozna wylaczac
-* mozna miec customowe metryki
-* exemplare
-* exclude'y
-* 
+In [Grafana](http://localhost:3000), open **Explore** and select **Tempo** to look for traces from `ServiceA`. Use **Loki** for logs and **Mimir** for metrics.
+Inspect Kafka topics in [Redpanda Console](http://localhost:8085) or [AKHQ](http://localhost:11111).
+To stop the stack without removing its data volumes, run `podman compose down`.
 
-## Słowniczek
-ActivitySource - zrodlo ktore trzeba zarejestrowac
-Activity — To jest Twój Span
-ActivityContext — Dowód osobisty śladu, albo paszport
-Baggage — Bagaż podręczny
-PropagationContext = ActivityContext + Baggage
-Exemplar - kładka miedzy trace'ami a metrykami
+## Order flow
 
-### Konwencje w kodzie
-InjectTraceContext = przywracamy przerwany trace  
-ExtractTraceContext = zrzucamy trace do slownika czy headera
+| Component | Role |
+| --- | --- |
+| Envoy | Receives traffic on port `8081`, forwards it to ServiceA, and emits spans and JSON access logs (`podman logs envoy`). Port `8091` bypasses Envoy for debugging. |
+| ServiceA | Writes the order and its outbox record to SQL Server in one transaction. A background worker publishes `orders.created` to Kafka. |
+| ServiceB | Consumes `orders.created`, increments a Redis counter, and publishes `orders.processed`. |
+| ServiceC | Consumes `orders.processed`, calls ServiceD with retries, and indexes successful orders in Elasticsearch. |
+| ServiceD | Handles `POST /notifications`, periodically returns HTTP 500 to exercise retries, and otherwise runs `SELECT GETDATE()` against SQL Server. |
 
+`Shared.Messaging` provides Kafka contracts, workers, and W3C trace context propagation. `Shared.Outbox` implements the transactional outbox, and `Shared.Telemetry` configures instrumentation and OTLP export.
+
+## Tenant propagation
+
+- Send `tenant-id` on HTTP requests other than `/health`. The services forward it explicitly over HTTP and Kafka and record it as `tenant.id` on selected spans and in HTTP log scopes. They do not use OpenTelemetry baggage.
+- ServiceC deliberately allows tenant IDs to mix under concurrent processing. Submit orders for different tenants concurrently and look for more than one `tenant.id` in a single trace.
+
+## Backend configuration
+
+Set `Team` per service in [Compose](docker-compose.yml) to change the `team` resource attribute emitted on traces, logs, and metrics. The application tenant (`tenant.id`) is not a resource attribute or a metric label; it is recorded on spans and in HTTP log scopes.
+
+- **Tempo:** [Tempo](observability/tempo-1.yaml) receives all spans with `payload` removed. [Tempo 2](observability/tempo-2.yaml) receives only spans with `payload`, unredacted.
+  Both use `storage.trace.block.parquet_dedicated_columns` to speed up attribute queries. The `team` resource column matches `{ resource.team = "team-a" }`.
+  The existing `tenant.id` column has resource scope, so it does not help with `{ span.tenant.id = "tenant-a" }`; set its scope to `span` in both configs to optimize that query.
+- **Loki:** [Loki's config](observability/loki-config.yaml) controls OTLP index labels via `distributor.otlp_config.default_resource_attributes_as_index_labels`.
+  `team` is indexed, but listing `tenant.id` there does not index a log-scope field. Filter that structured metadata with `{team="team-a"} | tenant_id="tenant-a"`.
+  Keep high-cardinality tenant IDs out of the stream index.
+- **Mimir:** [Mimir's config](observability/mimir.yaml) sets the exemplar limit; it does not promote resource attributes to metric labels.
+  Query `target_info{team="team-a"}` and join on `job` and `instance`, or enable [resource attribute promotion](https://grafana.com/docs/mimir/latest/configure/configure-otel-collector/#work-with-default-opentelemetry-labels) for `team` to filter metrics directly.
+  Per-tenant metrics would require recording the tenant as a metric attribute; each value can create additional time series.
+
+Backend tenant routing is separate from filtering by `tenant.id`.
+The [Collector](observability/otel-collector-config.yaml) sets `X-Scope-OrgID` from incoming **OTLP metadata** named `tenant-id`, falling back to `default`.
+The app exporters do not send that metadata, and the [Grafana data sources](observability/grafana/provisioning/datasources/datasources.yaml) query `default`.
+Sending a `tenant-id` on an order request does not change the telemetry backend tenant.
+
+This stack is for local development only. Use synthetic data: request payload capture can include headers, query strings, and bodies.
