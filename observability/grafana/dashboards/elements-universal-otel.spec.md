@@ -8,7 +8,7 @@ This document defines the intended behavior of the dashboard.
 
 - **Error logs** = logs with severity Error, Fatal or Critical.
 - Name HTTP panels **incoming HTTP requests** for server spans and **outgoing HTTP requests** for client spans. Attribute outgoing requests to the calling service. Do not combine incoming and outgoing counts: a single request can produce both spans.
-- **Spans** panels query Tempo span-metrics (`traces_spanmetrics_*`) in Prometheus, not TraceQL: cost depends on series count, not span volume. P99 comes from the classic histogram buckets, so it is interpolated within a bucket. Drill down to traces in Tempo.
+- **Spans** panels query Tempo span-metrics (`traces_spanmetrics_*`) in Prometheus, not TraceQL: cost depends on series count, not span volume. P99 comes from native histograms (`traces_spanmetrics_latency`). Drill down to traces in Tempo.
 - Identify HTTP spans by a recorded HTTP response status or `http.request.method`. Older `http.method` attributes are not supported. Do not count other client protocols as HTTP failures.
 - **Kafka consumer processing** includes Kafka consumer spans for the processing operation. Kafka consumer spans without a messaging operation attribute are treated as processing. Producer spans are excluded.
 - **Failed spans** are defined by OTel span status `error`. This is distinct from HTTP response status. The outgoing HTTP failure panel uses its own rule, which also covers error spans with no recorded response status.

@@ -2621,7 +2621,7 @@
                       "spec": {
                         "editorMode": "code",
                         "exemplar": false,
-                        "expr": "histogram_quantile(0.99, sum by (service, le) (rate(traces_spanmetrics_latency_bucket{service=~\"${Apps:regex}\", service_namespace=~\"${Namespace:regex}\", span_kind=\"SPAN_KIND_SERVER\", http_request_method!=\"\"}[$__rate_interval]) or rate(traces_spanmetrics_latency_bucket{service=~\"${Apps:regex}\", service_namespace=~\"${Namespace:regex}\", span_kind=\"SPAN_KIND_SERVER\", http_request_method=\"\", http_response_status_code!=\"\"}[$__rate_interval])))",
+                        "expr": "histogram_quantile(0.99, sum by (service) (rate(traces_spanmetrics_latency{service=~\"${Apps:regex}\", service_namespace=~\"${Namespace:regex}\", span_kind=\"SPAN_KIND_SERVER\", http_request_method!=\"\"}[$__rate_interval]) or rate(traces_spanmetrics_latency{service=~\"${Apps:regex}\", service_namespace=~\"${Namespace:regex}\", span_kind=\"SPAN_KIND_SERVER\", http_request_method=\"\", http_response_status_code!=\"\"}[$__rate_interval])))",
                         "format": "time_series",
                         "instant": false,
                         "legendFormat": "{{service}}",
@@ -2748,7 +2748,7 @@
                       "spec": {
                         "editorMode": "code",
                         "exemplar": false,
-                        "expr": "topk(15, histogram_quantile(0.99, sum by (span_name, le) (rate(traces_spanmetrics_latency_bucket{service=~\"${Apps:regex}\", service_namespace=~\"${Namespace:regex}\", span_kind=\"SPAN_KIND_SERVER\", http_request_method!=\"\"}[$__range]) or rate(traces_spanmetrics_latency_bucket{service=~\"${Apps:regex}\", service_namespace=~\"${Namespace:regex}\", span_kind=\"SPAN_KIND_SERVER\", http_request_method=\"\", http_response_status_code!=\"\"}[$__range]))))",
+                        "expr": "topk(15, histogram_quantile(0.99, sum by (span_name) (rate(traces_spanmetrics_latency{service=~\"${Apps:regex}\", service_namespace=~\"${Namespace:regex}\", span_kind=\"SPAN_KIND_SERVER\", http_request_method!=\"\"}[$__range]) or rate(traces_spanmetrics_latency{service=~\"${Apps:regex}\", service_namespace=~\"${Namespace:regex}\", span_kind=\"SPAN_KIND_SERVER\", http_request_method=\"\", http_response_status_code!=\"\"}[$__range]))))",
                         "format": "time_series",
                         "instant": true,
                         "legendFormat": "{{span_name}}",
@@ -3192,7 +3192,7 @@
                       "spec": {
                         "editorMode": "code",
                         "exemplar": false,
-                        "expr": "histogram_quantile(0.99, sum by (service, span_name, le) (rate(traces_spanmetrics_latency_bucket{service=~\"${Apps:regex}\", service_namespace=~\"${Namespace:regex}\", span_kind=\"SPAN_KIND_CONSUMER\", messaging_system=\"kafka\", messaging_operation_type=\"process\"}[$__range]) or rate(traces_spanmetrics_latency_bucket{service=~\"${Apps:regex}\", service_namespace=~\"${Namespace:regex}\", span_kind=\"SPAN_KIND_CONSUMER\", messaging_system=\"kafka\", messaging_operation_type=\"\", messaging_operation=~\"process|\"}[$__range])))",
+                        "expr": "histogram_quantile(0.99, sum by (service, span_name) (rate(traces_spanmetrics_latency{service=~\"${Apps:regex}\", service_namespace=~\"${Namespace:regex}\", span_kind=\"SPAN_KIND_CONSUMER\", messaging_system=\"kafka\", messaging_operation_type=\"process\"}[$__range]) or rate(traces_spanmetrics_latency{service=~\"${Apps:regex}\", service_namespace=~\"${Namespace:regex}\", span_kind=\"SPAN_KIND_CONSUMER\", messaging_system=\"kafka\", messaging_operation_type=\"\", messaging_operation=~\"process|\"}[$__range])))",
                         "format": "table",
                         "instant": true,
                         "legendFormat": "",

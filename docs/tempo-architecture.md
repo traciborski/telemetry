@@ -74,6 +74,7 @@ Image: `grafana/tempo:3.1.1` (same as TEST) and `memcached:1.6.45-alpine` (`-I 5
 - Fewer replicas and smaller caches (table above).
 - `overrides.defaults.ingestion` lifted (rate/burst 1 GB/s, `max_traces_per_user` 1e7); TEST: 30 MB/s, 10k traces.
 - Collector `otlp/tempo`: `sending_queue` 100 consumers / 200 batches (default 10 consumers caps at ~28k spans/s).
+- Metrics-generator (cost, BENCHMARKS #13): `generate_native_histograms: native` (TEST: `both`) and processors `span-metrics-latency` + `span-metrics-count` + `service-graphs` (TEST: `span-metrics`, which also emits the unused `traces_spanmetrics_size_total`). ~6.8k → ~0.8k active series.
 
 ## Health
 

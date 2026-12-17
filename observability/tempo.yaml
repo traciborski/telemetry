@@ -182,9 +182,12 @@ overrides:
       burst_size_bytes: 1000000000
       max_traces_per_user: 10000000
     metrics_generator:
-      generate_native_histograms: both
+      # POC (cost, BENCHMARKS #13): TEST = both + span-metrics. Native = 1 series per histogram instead of ~14 buckets,
+      # and more precise P99; span-metrics-size (traces_spanmetrics_size_total) is unused.
+      generate_native_histograms: native
       processors:
-      - span-metrics
+      - span-metrics-latency
+      - span-metrics-count
       - service-graphs
   per_tenant_override_config: /runtime-config/overrides.yaml
 querier:
