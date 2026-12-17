@@ -21,6 +21,8 @@ podman compose down -v; podman compose up -d                 # clean volumes
 # wait ~15 min (query_backend_after 15m + blocklist_poll 5m) so the window is served from backend blocks only
 ./scripts/bench.ps1 -Range 15m,1h,6h -End '<load end, rounded up>' -Mode Burst -Cold -Repeat 3 -Label baseline
 ./scripts/bench.ps1 -Range 1h -End '<same>' -Mode Single -Cold -Repeat 3 -Label baseline-single
+./scripts/bench.ps1 -Dashboard bench-results/<variant>.json ...  # query-shape experiments on a modified copy of the dashboard
+./scripts/bench-promql.ps1 -Range 1h -Repeat 3               # span-metrics PromQL equivalents of the panels (Mimir)
 ```
 
 - `Burst`: all 15 Tempo queries in parallel, which simulates opening the dashboard. `Single`: queries run one by one, giving each query's own cost.
@@ -103,3 +105,6 @@ Takeaways (query shape): every extra attribute in the filter costs a column scan
 | 9 | 2026-12-17 | Cache: window edge cuts through the block (End 13:49, 13:49:30; data 13:47–13:50) | 3.2–3.8 s every time, also on exact repeat – jobs that only partially cover a block are **not** cached | explains refresh cost: recent data (live-stores) + edge blocks are always recomputed |
 
 Takeaways (read path): sharding/concurrency knobs don't help on this dataset – cost is CPU in the queriers (~75 CPU-s per cold burst) driven by query shape. Refreshes of a "last N" dashboard are cheap except for the newest data and the block at the window start, so the query shape (#5) is what decides perceived speed.
+| 10 | 2026-12-17 | Alternative: same 15 panels as PromQL on span-metrics in Mimir (`scripts/bench-promql.ps1`, all as range queries, 30 points over 1h) | Burst 184–269 ms (each query 10–140 ms) vs 4.6–7 s TraceQL. Cost depends on series count (~6.8k active series), not on span volume – does not grow with traffic | take to TEST for the overview panels; keep TraceQL for drill-down / exemplars |
+
+Notes for #10: Mimir had to be restarted (stuck after the earlier VM OOM, empty since 12:52), so span-metrics only cover a short load after the restart, not `ds-6m`; PromQL cost is per series × samples, so a full hour of data at the 15 s collection interval is still small. Span-metrics already carry all dimensions the panels filter on (`service_namespace`, `http_*`, `messaging_*`, `status_code`, `span_kind`); "Top 15 failed Kafka consumer operations" returned 0 series because the generator emits no failed consumer spans. Not 1:1: span-metrics count every span (no sampling issue here), the TraceQL legacy fallbacks are not modelled.
