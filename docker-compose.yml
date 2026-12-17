@@ -1,3 +1,22 @@
+x-tempo: &tempo
+  image: docker.io/grafana/tempo:3.1.1 # = TEST (3.1.1-debian13)
+  restart: unless-stopped
+  volumes:
+    - ./observability/tempo.yaml:/conf/tempo.yaml:ro
+    - ./observability/tempo-overrides.yaml:/runtime-config/overrides.yaml:ro
+  networks:
+    default:
+      aliases: [tempo-gossip-ring] # memberlist join (= k8s headless svc tempo-dev-gossip-ring)
+  depends_on:
+    azurite-init:
+      condition: service_completed_successfully
+    redpanda-init:
+      condition: service_completed_successfully
+
+x-memcached: &memcached
+  image: docker.io/library/memcached:1.6.45-alpine # = TEST
+  restart: unless-stopped
+
 services:
   redpanda:
     image: docker.io/redpandadata/redpanda:latest
@@ -22,6 +41,22 @@ services:
       - "19644:9644"  
     volumes:
       - redpanda-data:/var/lib/redpanda/data
+
+  # Tempo ingest topic with 3 partitions (= TEST). Tempo's auto_create_topic_default_partitions is not honoured by
+  # Redpanda auto-create, so the topic is created up-front. Partitions must equal live-store/block-builder replicas.
+  redpanda-init:
+    image: docker.io/redpandadata/redpanda:latest
+    container_name: redpanda-init
+    depends_on:
+      - redpanda
+    entrypoint: ["/bin/bash", "-c"]
+    command:
+      - |
+        until rpk cluster info -X brokers=redpanda:9092 >/dev/null 2>&1; do sleep 1; done
+        rpk topic create tempo-traces -p 3 -X brokers=redpanda:9092 || true
+        current=$$(rpk topic describe tempo-traces -X brokers=redpanda:9092 -p | tail -n +2 | wc -l)
+        if [ "$$current" -lt 3 ]; then rpk topic add-partitions tempo-traces --num $$((3 - current)) -X brokers=redpanda:9092; fi
+        rpk topic list -X brokers=redpanda:9092
 
   redpanda-console:
     image: docker.io/redpandadata/console:latest
@@ -79,8 +114,7 @@ services:
       "az storage container create --name loki-chunks --connection-string \"$$AZURE_STORAGE_CONNECTION_STRING\" &&
        az storage container create --name mimir-blocks --connection-string \"$$AZURE_STORAGE_CONNECTION_STRING\" &&
        az storage container create --name mimir-ruler --connection-string \"$$AZURE_STORAGE_CONNECTION_STRING\" &&
-       az storage container create --name tempo-traces-1 --connection-string \"$$AZURE_STORAGE_CONNECTION_STRING\" &&
-       az storage container create --name tempo-traces-2 --connection-string \"$$AZURE_STORAGE_CONNECTION_STRING\""
+       az storage container create --name tempo-traces --connection-string \"$$AZURE_STORAGE_CONNECTION_STRING\""
     environment:
       - AZURE_STORAGE_CONNECTION_STRING=DefaultEndpointsProtocol=http;AccountName=devstoreaccount1;AccountKey=Eby8vdM02xNOcqFlqUwJPLlmEtlCDXJ1OUzFT50uSRZ6IFsuFq2UVErCz4I6tq/K1SZFPTOtr/KBHBeksoGMGw==;BlobEndpoint=http://azurite:10000/devstoreaccount1;
 
@@ -175,40 +209,117 @@ services:
       - "4317:4317"
       - "4318:4318"
     depends_on:
-      tempo-1:
-        condition: service_started
-      tempo-2:
+      tempo-distributor:
         condition: service_started
       loki:
         condition: service_started
       mimir:
         condition: service_started
 
-  tempo-1:
-    image: docker.io/grafana/tempo:2.6.1
-    container_name: tempo-1
-    command: ["-config.file=/etc/tempo.yaml"]
-    volumes:
-      - ./observability/tempo-1.yaml:/etc/tempo.yaml
-      - tempo-1-data:/var/tempo
+  # --- Tempo 3.1.1 microservices (baseline = TEST tempo-dev, see docs/tempo-architecture.md) ---
+  # Replicas vs TEST: distributor 1/3, live-store 3/3, block-builder 3/3 (= Kafka partitions),
+  # querier 2/6, query-frontend 1/2, backend-worker 1/3, metrics-generator 1/1, no gateway.
+  tempo-distributor:
+    <<: *tempo
+    container_name: tempo-distributor
+    hostname: tempo-distributor
+    command: ["-target=distributor", "-config.file=/conf/tempo.yaml"]
+
+  tempo-live-store-0:
+    <<: *tempo
+    container_name: tempo-live-store-0
+    hostname: tempo-live-store-0
+    command: ["-target=live-store", "-config.file=/conf/tempo.yaml"]
+
+  tempo-live-store-1:
+    <<: *tempo
+    container_name: tempo-live-store-1
+    hostname: tempo-live-store-1
+    command: ["-target=live-store", "-config.file=/conf/tempo.yaml"]
+
+  tempo-live-store-2:
+    <<: *tempo
+    container_name: tempo-live-store-2
+    hostname: tempo-live-store-2
+    command: ["-target=live-store", "-config.file=/conf/tempo.yaml"]
+
+  tempo-block-builder-0:
+    <<: *tempo
+    container_name: tempo-block-builder-0
+    hostname: tempo-block-builder-0
+    command: ["-target=block-builder", "-config.file=/conf/tempo.yaml"]
+
+  tempo-block-builder-1:
+    <<: *tempo
+    container_name: tempo-block-builder-1
+    hostname: tempo-block-builder-1
+    command: ["-target=block-builder", "-config.file=/conf/tempo.yaml"]
+
+  tempo-block-builder-2:
+    <<: *tempo
+    container_name: tempo-block-builder-2
+    hostname: tempo-block-builder-2
+    command: ["-target=block-builder", "-config.file=/conf/tempo.yaml"]
+
+  tempo-metrics-generator:
+    <<: *tempo
+    container_name: tempo-metrics-generator
+    hostname: tempo-metrics-generator
+    command: ["-target=metrics-generator", "-config.file=/conf/tempo.yaml"]
+
+  tempo-query-frontend:
+    <<: *tempo
+    container_name: tempo-query-frontend
+    hostname: tempo-query-frontend
+    command: ["-target=query-frontend", "-config.file=/conf/tempo.yaml"]
     ports:
       - "3200:3200"
-    depends_on:
-      azurite-init:
-        condition: service_completed_successfully
 
-  tempo-2:
-    image: docker.io/grafana/tempo:2.6.1
-    container_name: tempo-2
-    command: ["-config.file=/etc/tempo.yaml"]
-    volumes:
-      - ./observability/tempo-2.yaml:/etc/tempo.yaml
-      - tempo-2-data:/var/tempo
-    ports:
-      - "3201:3200"
-    depends_on:
-      azurite-init:
-        condition: service_completed_successfully
+  tempo-querier-0:
+    <<: *tempo
+    container_name: tempo-querier-0
+    hostname: tempo-querier-0
+    command: ["-target=querier", "-config.file=/conf/tempo.yaml"]
+
+  tempo-querier-1:
+    <<: *tempo
+    container_name: tempo-querier-1
+    hostname: tempo-querier-1
+    command: ["-target=querier", "-config.file=/conf/tempo.yaml"]
+
+  tempo-backend-scheduler:
+    <<: *tempo
+    container_name: tempo-backend-scheduler
+    hostname: tempo-backend-scheduler
+    command: ["-target=backend-scheduler", "-config.file=/conf/tempo.yaml"]
+
+  tempo-backend-worker-0:
+    <<: *tempo
+    container_name: tempo-backend-worker-0
+    hostname: tempo-backend-worker-0
+    command: ["-target=backend-worker", "-config.file=/conf/tempo.yaml"]
+
+  # Memcached: same roles as TEST, small sizes (TEST: footer 1024, bloom 2048, frontend-search 1024, page 2x4096 MB).
+  # Cold-cache runs: scripts/bench.ps1 -Cold sends flush_all to each.
+  tempo-memcached-parquet-footer:
+    <<: *memcached
+    container_name: tempo-memcached-parquet-footer
+    command: ["-m", "128", "-I", "5m", "-c", "4096"]
+
+  tempo-memcached-bloom:
+    <<: *memcached
+    container_name: tempo-memcached-bloom
+    command: ["-m", "256", "-I", "5m", "-c", "4096"]
+
+  tempo-memcached-frontend-search:
+    <<: *memcached
+    container_name: tempo-memcached-frontend-search
+    command: ["-m", "128", "-I", "5m", "-c", "4096"]
+
+  tempo-memcached-parquet-page:
+    <<: *memcached
+    container_name: tempo-memcached-parquet-page
+    command: ["-m", "512", "-I", "5m", "-c", "4096"]
 
   loki:
     image: grafana/loki:latest
@@ -236,8 +347,20 @@ services:
       azurite-init:
         condition: service_completed_successfully
 
+  # Synthetic load (profile "load"): scripts/load.ps1 -Rate 500 -Duration 1h
+  k6-tracing:
+    image: ghcr.io/grafana/xk6-client-tracing:v0.0.12
+    profiles: [load]
+    command: ["run", "/scripts/traces.js"]
+    environment:
+      - ENDPOINT=otel-collector:4317
+    volumes:
+      - ./scripts/k6:/scripts:ro
+    depends_on:
+      - otel-collector
+
   grafana:
-    image: grafana/grafana:latest
+    image: docker.io/grafana/grafana:13.1.3 # pinned: dashboard v2 (dashboard.grafana.app/v2)
     container_name: grafana
     ports:
       - "3000:3000" 
@@ -247,10 +370,10 @@ services:
       - GF_AUTH_ANONYMOUS_ORG_ROLE=Admin
     volumes:
       - ./observability/grafana/provisioning:/etc/grafana/provisioning
+      - ./observability/grafana/dashboards:/var/lib/grafana/dashboards:ro
     depends_on:
       - loki
-      - tempo-1
-      - tempo-2
+      - tempo-query-frontend
       - mimir
 
   service-a:
@@ -347,7 +470,5 @@ volumes:
   elasticsearch-data:
   sqlserver-data:
   sqlserver-metis-data:
-  tempo-1-data:
-  tempo-2-data:
   loki-data:
   mimir-data:

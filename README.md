@@ -18,9 +18,19 @@ Invoke-RestMethod -Method Post -Uri 'http://localhost:8081/orders' `
   -Body '{"product":"Widget","quantity":3}'
 ```
 
-In [Grafana](http://localhost:3000), open **Explore** and select **Tempo** to look for traces from `ServiceA`. Use **Loki** for logs and **Mimir** for metrics.
+In [Grafana](http://127.0.0.1:3000), open **Explore** and select **Tempo POC** to look for traces from `ServiceA`. Use **Loki POC** for logs and **Prometheus POC** (Mimir) for metrics.
+The service dashboard **[Elements] Universal dashboard - OTel** is provisioned automatically from `observability/grafana/dashboards/`. It is the upstream dashboard with local variable values; its panel queries are unchanged.
 Inspect Kafka topics in [Redpanda Console](http://localhost:8085) or [AKHQ](http://localhost:11111).
 To stop the stack without removing its data volumes, run `podman compose down`.
+
+## Load and benchmarks
+
+```powershell
+./scripts/load.ps1 -Rate 200 -Duration 30m -Detach   # synthetic traces (k6) shaped like the dashboard queries
+./scripts/bench.ps1 -Range 15m,1h -Mode Burst        # run the dashboard's queries (span-metrics PromQL → Mimir, TraceQL → Tempo)
+```
+
+Results and methodology: [BENCHMARKS.md](BENCHMARKS.md). Plan: [PLAN.md](PLAN.md).
 
 ## Order flow
 
@@ -43,9 +53,9 @@ To stop the stack without removing its data volumes, run `podman compose down`.
 
 Set `Team` per service in [Compose](docker-compose.yml) to change the `team` resource attribute emitted on traces, logs, and metrics. The application tenant (`tenant.id`) is not a resource attribute or a metric label; it is recorded on spans and in HTTP log scopes.
 
-- **Tempo:** [Tempo](observability/tempo-1.yaml) receives all spans with `payload` removed. [Tempo 2](observability/tempo-2.yaml) receives only spans with `payload`, unredacted.
-  Both use `storage.trace.block.parquet_dedicated_columns` to speed up attribute queries. The `team` resource column matches `{ resource.team = "team-a" }`.
-  The existing `tenant.id` column has resource scope, so it does not help with `{ span.tenant.id = "tenant-a" }`; set its scope to `span` in both configs to optimize that query.
+- **Tempo:** Tempo 3.1.1 in microservices mode with Kafka (Redpanda), configured 1:1 like TEST (`tempo-dev`); see the [architecture spec](docs/tempo-architecture.md) and [config](observability/tempo.yaml).
+  The query-frontend is at `http://127.0.0.1:3200` (tenant `default`). Spans are stored with `payload` redacted by the Collector.
+  Dedicated columns follow TEST (`service.namespace`, HTTP and messaging attributes), so `team` and `tenant.id` filters scan generic attribute columns.
 - **Loki:** [Loki's config](observability/loki-config.yaml) controls OTLP index labels via `distributor.otlp_config.default_resource_attributes_as_index_labels`.
   `team` is indexed, but listing `tenant.id` there does not index a log-scope field. Filter that structured metadata with `{team="team-a"} | tenant_id="tenant-a"`.
   Keep high-cardinality tenant IDs out of the stream index.
