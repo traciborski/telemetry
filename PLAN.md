@@ -113,11 +113,11 @@ Główna metoda: **strzały do Tempo API**, nie klikanie dashboardu (powtarzalne
   zmiana → wynik vs baseline → decyzja (zostaje / odrzucamy / przenieść na TEST).
 
 ## Etap 7 – Eksperymenty (każdy: jedna zmiana, pomiar vs baseline)
-**Status: 🟡 w toku** – wyniki w `BENCHMARKS.md` → Experiments (#0–#13). Wnioski do tej pory:
+**Status: 🟡 w toku** – wyniki w `BENCHMARKS.md` → Experiments (#0–#14). Wnioski do tej pory:
 - Koszt to CPU querierów (~75 CPU-s na zimne otwarcie dashboardu), a nie kolejkowanie; `target_bytes_per_job` i `max_concurrent_queries` nic nie dają (#6, #7).
 - Kształt zapytań: bez klauzuli namespace, bez regexu Apps przy All i bez fallbacków legacy → −35 % (7,0 → 4,6 s) (#1–#5). `=~ ".*"` nie pomaga, `true &&` pomaga (#3, #11), więc przy All zmienna powinna dawać `true` zamiast regexu.
 - Cache wyników jobów działa dla bloków w całości w oknie (~0,2 s), a nie działa dla bloku na krawędzi okna ani dla live-store'ów (#8, #9).
-- Span-metrics PromQL: ~0,2 s za cały dashboard, niezależnie od wolumenu (#10). Dashboard przepięty: wszystkie panele "Spans" to PromQL na `traces_spanmetrics_*` (#12). Histogramy native zamiast classic: −88 % serii, dokładniejszy P99 (#13).
+- Span-metrics PromQL: ~0,2 s za cały dashboard, niezależnie od wolumenu (#10). Dashboard przepięty: wszystkie panele "Spans" to PromQL na `traces_spanmetrics_*` (#12). Histogramy native zamiast classic: −88 % serii, dokładniejszy P99 (#13). Parquet (vParquet5 + dedicated columns) OK, drill-down szybki także na 1 querierze (#14) – rekomendacje dla TEST w `BENCHMARKS.md`.
 
 1. **Dedicated columns** – na TEST już są; zmierzyć ich realny zysk (wyłączyć → porównać); sprawdzić czy `tenant.id`, `span:name`-owe filtry też warto. *(nie robione – wymaga ponownego załadowania danych)*
 2. **Filtry regex** `=~ "^(...)$"` przy All vs `=` / brak filtra. ✅
