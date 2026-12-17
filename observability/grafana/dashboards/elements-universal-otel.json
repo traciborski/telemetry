@@ -172,17 +172,19 @@
                     "hidden": false,
                     "query": {
                       "kind": "DataQuery",
-                      "group": "tempo",
+                      "group": "prometheus",
                       "version": "v0",
                       "datasource": {
-                        "name": "${TempoSource}"
+                        "name": "${PrometheusSource}"
                       },
                       "spec": {
-                        "queryType": "traceql",
-                        "query": "{ resource.service.name =~ \"^(${Apps:regex})$\" && (resource.service.namespace =~ \"^(${Namespace:regex})$\" || (resource.service.namespace = nil && \"!\" =~ \"^(${Namespace:regex})$\")) && span:kind = server && span.http.response.status_code >= 500 && span.http.response.status_code < 600 } | count_over_time() by (resource.service.name)",
-                        "filters": [],
-                        "metricsQueryType": "range",
-                        "exemplars": 0
+                        "editorMode": "code",
+                        "exemplar": false,
+                        "expr": "sum by (service) (increase(traces_spanmetrics_calls_total{service=~\"${Apps:regex}\", service_namespace=~\"${Namespace:regex}\", span_kind=\"SPAN_KIND_SERVER\", http_response_status_code=~\"5..\"}[$__interval]))",
+                        "format": "time_series",
+                        "instant": false,
+                        "legendFormat": "{{service}}",
+                        "range": true
                       }
                     }
                   }
@@ -297,17 +299,19 @@
                     "hidden": false,
                     "query": {
                       "kind": "DataQuery",
-                      "group": "tempo",
+                      "group": "prometheus",
                       "version": "v0",
                       "datasource": {
-                        "name": "${TempoSource}"
+                        "name": "${PrometheusSource}"
                       },
                       "spec": {
-                        "queryType": "traceql",
-                        "query": "{ resource.service.name =~ \"^(${Apps:regex})$\" && (resource.service.namespace =~ \"^(${Namespace:regex})$\" || (resource.service.namespace = nil && \"!\" =~ \"^(${Namespace:regex})$\")) && span:kind = server && span.http.response.status_code >= 400 && span.http.response.status_code < 500 } | count_over_time() by (resource.service.name)",
-                        "filters": [],
-                        "metricsQueryType": "range",
-                        "exemplars": 0
+                        "editorMode": "code",
+                        "exemplar": false,
+                        "expr": "sum by (service) (increase(traces_spanmetrics_calls_total{service=~\"${Apps:regex}\", service_namespace=~\"${Namespace:regex}\", span_kind=\"SPAN_KIND_SERVER\", http_response_status_code=~\"4..\"}[$__interval]))",
+                        "format": "time_series",
+                        "instant": false,
+                        "legendFormat": "{{service}}",
+                        "range": true
                       }
                     }
                   }
@@ -718,17 +722,19 @@
                     "hidden": false,
                     "query": {
                       "kind": "DataQuery",
-                      "group": "tempo",
+                      "group": "prometheus",
                       "version": "v0",
                       "datasource": {
-                        "name": "${TempoSource}"
+                        "name": "${PrometheusSource}"
                       },
                       "spec": {
-                        "queryType": "traceql",
-                        "query": "{ resource.service.name =~ \"^(${Apps:regex})$\" && (resource.service.namespace =~ \"^(${Namespace:regex})$\" || (resource.service.namespace = nil && \"!\" =~ \"^(${Namespace:regex})$\")) && span:kind = server && span.http.response.status_code != nil } | count_over_time() by (span:name, span.http.response.status_code)",
-                        "filters": [],
-                        "metricsQueryType": "instant",
-                        "exemplars": 0
+                        "editorMode": "code",
+                        "exemplar": false,
+                        "expr": "sum by (span_name, status_class) (label_replace(increase(traces_spanmetrics_calls_total{service=~\"${Apps:regex}\", service_namespace=~\"${Namespace:regex}\", span_kind=\"SPAN_KIND_SERVER\", http_response_status_code!=\"\"}[$__range]), \"status_class\", \"$1\", \"http_response_status_code\", \"(.).*\")) > 0",
+                        "format": "time_series",
+                        "instant": true,
+                        "legendFormat": "{{span_name}} {{status_class}}",
+                        "range": false
                       }
                     }
                   }
@@ -750,27 +756,15 @@
                 },
                 {
                   "kind": "Transformation",
-                  "group": "formatString",
-                  "spec": {
-                    "options": {
-                      "stringField": "span.http.response.status_code",
-                      "outputFormat": "Substring",
-                      "substringStart": 0,
-                      "substringEnd": 1
-                    }
-                  }
-                },
-                {
-                  "kind": "Transformation",
                   "group": "groupBy",
                   "spec": {
                     "options": {
                       "fields": {
-                        "name": {
+                        "span_name": {
                           "operation": "groupby",
                           "aggregations": []
                         },
-                        "span.http.response.status_code": {
+                        "status_class": {
                           "operation": "groupby",
                           "aggregations": []
                         },
@@ -789,8 +783,8 @@
                   "group": "groupingToMatrix",
                   "spec": {
                     "options": {
-                      "rowField": "name",
-                      "columnField": "span.http.response.status_code",
+                      "rowField": "span_name",
+                      "columnField": "status_class",
                       "valueField": "Last * (sum)",
                       "emptyValue": "zero"
                     }
@@ -840,7 +834,7 @@
                     "options": {
                       "include": {
                         "names": [
-                          "name\\span.http.response.status_code",
+                          "span_name\\status_class",
                           "2",
                           "4",
                           "5"
@@ -858,13 +852,13 @@
                         "2": 1,
                         "4": 2,
                         "5": 3,
-                        "name\\span.http.response.status_code": 0
+                        "span_name\\status_class": 0
                       },
                       "renameByName": {
                         "2": "2XX status codes",
                         "4": "4XX status codes",
                         "5": "5XX status codes",
-                        "name\\span.http.response.status_code": "Operation"
+                        "span_name\\status_class": "Operation"
                       }
                     }
                   }
@@ -993,17 +987,19 @@
                     "hidden": false,
                     "query": {
                       "kind": "DataQuery",
-                      "group": "tempo",
+                      "group": "prometheus",
                       "version": "v0",
                       "datasource": {
-                        "name": "${TempoSource}"
+                        "name": "${PrometheusSource}"
                       },
                       "spec": {
-                        "queryType": "traceql",
-                        "query": "{ resource.service.name =~ \"^(${Apps:regex})$\" && (resource.service.namespace =~ \"^(${Namespace:regex})$\" || (resource.service.namespace = nil && \"!\" =~ \"^(${Namespace:regex})$\")) && span:kind = server && (span.http.request.method != nil || span.http.method != nil || span.http.response.status_code != nil) } | count_over_time() by (resource.service.name)",
-                        "filters": [],
-                        "metricsQueryType": "instant",
-                        "exemplars": 0
+                        "editorMode": "code",
+                        "exemplar": false,
+                        "expr": "sum by (service) (increase(traces_spanmetrics_calls_total{service=~\"${Apps:regex}\", service_namespace=~\"${Namespace:regex}\", span_kind=\"SPAN_KIND_SERVER\", http_request_method!=\"\"}[$__range]) or increase(traces_spanmetrics_calls_total{service=~\"${Apps:regex}\", service_namespace=~\"${Namespace:regex}\", span_kind=\"SPAN_KIND_SERVER\", http_request_method=\"\", http_response_status_code!=\"\"}[$__range])) > 0",
+                        "format": "time_series",
+                        "instant": true,
+                        "legendFormat": "{{service}}",
+                        "range": false
                       }
                     }
                   }
@@ -1083,17 +1079,19 @@
                     "hidden": false,
                     "query": {
                       "kind": "DataQuery",
-                      "group": "tempo",
+                      "group": "prometheus",
                       "version": "v0",
                       "datasource": {
-                        "name": "${TempoSource}"
+                        "name": "${PrometheusSource}"
                       },
                       "spec": {
-                        "queryType": "traceql",
-                        "query": "{\n  resource.service.name =~ \"^(${Apps:regex})$\"\n  && span:kind = server\n  && span.http.response.status_code >= 500\n  && span.http.response.status_code < 600\n  && (\n    resource.service.namespace =~ \"^(${Namespace:regex})$\"\n    || (resource.service.namespace = nil && \"!\" =~ \"^(${Namespace:regex})$\")\n  )\n} | count_over_time() by (span:name) | topk(15)",
-                        "filters": [],
-                        "metricsQueryType": "instant",
-                        "exemplars": 0
+                        "editorMode": "code",
+                        "exemplar": false,
+                        "expr": "sum by (span_name) (increase(traces_spanmetrics_calls_total{service=~\"${Apps:regex}\", service_namespace=~\"${Namespace:regex}\", span_kind=\"SPAN_KIND_SERVER\", http_response_status_code=~\"5..\"}[$__range])) > 0",
+                        "format": "time_series",
+                        "instant": true,
+                        "legendFormat": "{{span_name}}",
+                        "range": false
                       }
                     }
                   }
@@ -1120,7 +1118,7 @@
                     "options": {
                       "include": {
                         "names": [
-                          "name",
+                          "span_name",
                           "Last *"
                         ]
                       }
@@ -1156,11 +1154,11 @@
                   "spec": {
                     "options": {
                       "renameByName": {
-                        "name": "Operation",
+                        "span_name": "Operation",
                         "Last *": "5XX status codes"
                       },
                       "indexByName": {
-                        "name": 0,
+                        "span_name": 0,
                         "Last *": 1
                       }
                     }
@@ -1280,17 +1278,19 @@
                     "hidden": false,
                     "query": {
                       "kind": "DataQuery",
-                      "group": "tempo",
+                      "group": "prometheus",
                       "version": "v0",
                       "datasource": {
-                        "name": "${TempoSource}"
+                        "name": "${PrometheusSource}"
                       },
                       "spec": {
-                        "queryType": "traceql",
-                        "query": "{ resource.service.name =~ \"^(${Apps:regex})$\" && (resource.service.namespace =~ \"^(${Namespace:regex})$\" || (resource.service.namespace = nil && \"!\" =~ \"^(${Namespace:regex})$\")) && (span:kind = server || (span:kind = consumer && span.messaging.system = \"kafka\" && (span.messaging.operation.type = \"process\" || (span.messaging.operation.type = nil && (span.messaging.operation = \"process\" || span.messaging.operation = nil))))) && span:status = error } | count_over_time() by (resource.service.name)",
-                        "filters": [],
-                        "metricsQueryType": "instant",
-                        "exemplars": 0
+                        "editorMode": "code",
+                        "exemplar": false,
+                        "expr": "sum by (service) (increase(traces_spanmetrics_calls_total{service=~\"${Apps:regex}\", service_namespace=~\"${Namespace:regex}\", span_kind=\"SPAN_KIND_SERVER\", status_code=\"STATUS_CODE_ERROR\"}[$__range]) or increase(traces_spanmetrics_calls_total{service=~\"${Apps:regex}\", service_namespace=~\"${Namespace:regex}\", span_kind=\"SPAN_KIND_CONSUMER\", messaging_system=\"kafka\", messaging_operation_type=\"process\", status_code=\"STATUS_CODE_ERROR\"}[$__range]) or increase(traces_spanmetrics_calls_total{service=~\"${Apps:regex}\", service_namespace=~\"${Namespace:regex}\", span_kind=\"SPAN_KIND_CONSUMER\", messaging_system=\"kafka\", messaging_operation_type=\"\", messaging_operation=~\"process|\", status_code=\"STATUS_CODE_ERROR\"}[$__range])) > 0",
+                        "format": "time_series",
+                        "instant": true,
+                        "legendFormat": "{{service}}",
+                        "range": false
                       }
                     }
                   }
@@ -1317,7 +1317,7 @@
                     "options": {
                       "include": {
                         "names": [
-                          "resource.service.name",
+                          "service",
                           "Last *"
                         ]
                       }
@@ -1344,11 +1344,11 @@
                   "spec": {
                     "options": {
                       "indexByName": {
-                        "resource.service.name": 0,
+                        "service": 0,
                         "Last *": 1
                       },
                       "renameByName": {
-                        "resource.service.name": "Service",
+                        "service": "Service",
                         "Last *": "Failed spans"
                       }
                     }
@@ -1605,17 +1605,19 @@
                     "hidden": false,
                     "query": {
                       "kind": "DataQuery",
-                      "group": "tempo",
+                      "group": "prometheus",
                       "version": "v0",
                       "datasource": {
-                        "name": "${TempoSource}"
+                        "name": "${PrometheusSource}"
                       },
                       "spec": {
-                        "queryType": "traceql",
-                        "query": "{ resource.service.name =~ \"^(${Apps:regex})$\" && (resource.service.namespace =~ \"^(${Namespace:regex})$\" || (resource.service.namespace = nil && \"!\" =~ \"^(${Namespace:regex})$\")) && span:kind = server && (span.http.request.method != nil || span.http.method != nil || span.http.response.status_code != nil) } | count_over_time() by (resource.service.name)",
-                        "filters": [],
-                        "metricsQueryType": "range",
-                        "exemplars": 0
+                        "editorMode": "code",
+                        "exemplar": false,
+                        "expr": "sum by (service) (increase(traces_spanmetrics_calls_total{service=~\"${Apps:regex}\", service_namespace=~\"${Namespace:regex}\", span_kind=\"SPAN_KIND_SERVER\", http_request_method!=\"\"}[$__interval]) or increase(traces_spanmetrics_calls_total{service=~\"${Apps:regex}\", service_namespace=~\"${Namespace:regex}\", span_kind=\"SPAN_KIND_SERVER\", http_request_method=\"\", http_response_status_code!=\"\"}[$__interval]))",
+                        "format": "time_series",
+                        "instant": false,
+                        "legendFormat": "{{service}}",
+                        "range": true
                       }
                     }
                   }
@@ -2296,17 +2298,19 @@
                     "hidden": false,
                     "query": {
                       "kind": "DataQuery",
-                      "group": "tempo",
+                      "group": "prometheus",
                       "version": "v0",
                       "datasource": {
-                        "name": "${TempoSource}"
+                        "name": "${PrometheusSource}"
                       },
                       "spec": {
-                        "queryType": "traceql",
-                        "query": "(({ resource.service.name =~ \"^(${Apps:regex})$\" && (resource.service.namespace =~ \"^(${Namespace:regex})$\" || (resource.service.namespace = nil && \"!\" =~ \"^(${Namespace:regex})$\")) && span:kind = server && span.http.response.status_code >= 500 && span.http.response.status_code < 600 } | count_over_time() by (resource.service.name)) / ({ resource.service.name =~ \"^(${Apps:regex})$\" && (resource.service.namespace =~ \"^(${Namespace:regex})$\" || (resource.service.namespace = nil && \"!\" =~ \"^(${Namespace:regex})$\")) && span:kind = server && span.http.response.status_code != nil } | count_over_time() by (resource.service.name))) > 0",
-                        "filters": [],
-                        "metricsQueryType": "range",
-                        "exemplars": 0
+                        "editorMode": "code",
+                        "exemplar": false,
+                        "expr": "(sum by (service) (increase(traces_spanmetrics_calls_total{service=~\"${Apps:regex}\", service_namespace=~\"${Namespace:regex}\", span_kind=\"SPAN_KIND_SERVER\", http_response_status_code=~\"5..\"}[$__interval])) / sum by (service) (increase(traces_spanmetrics_calls_total{service=~\"${Apps:regex}\", service_namespace=~\"${Namespace:regex}\", span_kind=\"SPAN_KIND_SERVER\", http_response_status_code!=\"\"}[$__interval]))) > 0",
+                        "format": "time_series",
+                        "instant": false,
+                        "legendFormat": "{{service}}",
+                        "range": true
                       }
                     }
                   }
@@ -2435,17 +2439,19 @@
                     "hidden": false,
                     "query": {
                       "kind": "DataQuery",
-                      "group": "tempo",
+                      "group": "prometheus",
                       "version": "v0",
                       "datasource": {
-                        "name": "${TempoSource}"
+                        "name": "${PrometheusSource}"
                       },
                       "spec": {
-                        "queryType": "traceql",
-                        "query": "{ resource.service.name =~ \"^(${Apps:regex})$\" && (resource.service.namespace =~ \"^(${Namespace:regex})$\" || (resource.service.namespace = nil && \"!\" =~ \"^(${Namespace:regex})$\")) && span:kind = client && ((span.http.response.status_code >= 400 && span.http.response.status_code < 600) || (span.http.response.status_code = nil && span:status = error && (span.http.request.method != nil || span.http.method != nil))) } | count_over_time() by (resource.service.name)",
-                        "filters": [],
-                        "metricsQueryType": "instant",
-                        "exemplars": 0
+                        "editorMode": "code",
+                        "exemplar": false,
+                        "expr": "sum by (service) (increase(traces_spanmetrics_calls_total{service=~\"${Apps:regex}\", service_namespace=~\"${Namespace:regex}\", span_kind=\"SPAN_KIND_CLIENT\", http_response_status_code=~\"[45]..\"}[$__range]) or increase(traces_spanmetrics_calls_total{service=~\"${Apps:regex}\", service_namespace=~\"${Namespace:regex}\", span_kind=\"SPAN_KIND_CLIENT\", http_response_status_code=\"\", status_code=\"STATUS_CODE_ERROR\", http_request_method!=\"\"}[$__range])) > 0",
+                        "format": "time_series",
+                        "instant": true,
+                        "legendFormat": "{{service}}",
+                        "range": false
                       }
                     }
                   }
@@ -2472,7 +2478,7 @@
                     "options": {
                       "include": {
                         "names": [
-                          "resource.service.name",
+                          "service",
                           "Last *"
                         ]
                       }
@@ -2499,11 +2505,11 @@
                   "spec": {
                     "options": {
                       "indexByName": {
-                        "resource.service.name": 0,
+                        "service": 0,
                         "Last *": 1
                       },
                       "renameByName": {
-                        "resource.service.name": "Calling service",
+                        "service": "Calling service",
                         "Last *": "Failed requests"
                       }
                     }
@@ -2607,17 +2613,19 @@
                     "hidden": false,
                     "query": {
                       "kind": "DataQuery",
-                      "group": "tempo",
+                      "group": "prometheus",
                       "version": "v0",
                       "datasource": {
-                        "name": "${TempoSource}"
+                        "name": "${PrometheusSource}"
                       },
                       "spec": {
-                        "queryType": "traceql",
-                        "query": "{ resource.service.name =~ \"^(${Apps:regex})$\" && (resource.service.namespace =~ \"^(${Namespace:regex})$\" || (resource.service.namespace = nil && \"!\" =~ \"^(${Namespace:regex})$\")) && span:kind = server && (span.http.request.method != nil || span.http.method != nil || span.http.response.status_code != nil) } | quantile_over_time(span:duration, .99) by (resource.service.name)",
-                        "filters": [],
-                        "metricsQueryType": "range",
-                        "exemplars": 0
+                        "editorMode": "code",
+                        "exemplar": false,
+                        "expr": "histogram_quantile(0.99, sum by (service, le) (rate(traces_spanmetrics_latency_bucket{service=~\"${Apps:regex}\", service_namespace=~\"${Namespace:regex}\", span_kind=\"SPAN_KIND_SERVER\", http_request_method!=\"\"}[$__rate_interval]) or rate(traces_spanmetrics_latency_bucket{service=~\"${Apps:regex}\", service_namespace=~\"${Namespace:regex}\", span_kind=\"SPAN_KIND_SERVER\", http_request_method=\"\", http_response_status_code!=\"\"}[$__rate_interval])))",
+                        "format": "time_series",
+                        "instant": false,
+                        "legendFormat": "{{service}}",
+                        "range": true
                       }
                     }
                   }
@@ -2732,17 +2740,19 @@
                     "hidden": false,
                     "query": {
                       "kind": "DataQuery",
-                      "group": "tempo",
+                      "group": "prometheus",
                       "version": "v0",
                       "datasource": {
-                        "name": "${TempoSource}"
+                        "name": "${PrometheusSource}"
                       },
                       "spec": {
-                        "queryType": "traceql",
-                        "query": "{ resource.service.name =~ \"^(${Apps:regex})$\" && (resource.service.namespace =~ \"^(${Namespace:regex})$\" || (resource.service.namespace = nil && \"!\" =~ \"^(${Namespace:regex})$\")) && span:kind = server && (span.http.request.method != nil || span.http.method != nil || span.http.response.status_code != nil) } | quantile_over_time(span:duration, .99) by (span:name) | topk(15)",
-                        "filters": [],
-                        "metricsQueryType": "instant",
-                        "exemplars": 0
+                        "editorMode": "code",
+                        "exemplar": false,
+                        "expr": "topk(15, histogram_quantile(0.99, sum by (span_name, le) (rate(traces_spanmetrics_latency_bucket{service=~\"${Apps:regex}\", service_namespace=~\"${Namespace:regex}\", span_kind=\"SPAN_KIND_SERVER\", http_request_method!=\"\"}[$__range]) or rate(traces_spanmetrics_latency_bucket{service=~\"${Apps:regex}\", service_namespace=~\"${Namespace:regex}\", span_kind=\"SPAN_KIND_SERVER\", http_request_method=\"\", http_response_status_code!=\"\"}[$__range]))))",
+                        "format": "time_series",
+                        "instant": true,
+                        "legendFormat": "{{span_name}}",
+                        "range": false
                       }
                     }
                   }
@@ -2769,7 +2779,7 @@
                     "options": {
                       "include": {
                         "names": [
-                          "name",
+                          "span_name",
                           "Last *"
                         ]
                       }
@@ -2805,11 +2815,11 @@
                   "spec": {
                     "options": {
                       "indexByName": {
-                        "name": 0,
+                        "span_name": 0,
                         "Last *": 1
                       },
                       "renameByName": {
-                        "name": "Operation",
+                        "span_name": "Operation",
                         "Last *": "P99 duration"
                       }
                     }
@@ -2914,17 +2924,19 @@
                     "hidden": false,
                     "query": {
                       "kind": "DataQuery",
-                      "group": "tempo",
+                      "group": "prometheus",
                       "version": "v0",
                       "datasource": {
-                        "name": "${TempoSource}"
+                        "name": "${PrometheusSource}"
                       },
                       "spec": {
-                        "queryType": "traceql",
-                        "query": "{ resource.service.name =~ \"^(${Apps:regex})$\" && (resource.service.namespace =~ \"^(${Namespace:regex})$\" || (resource.service.namespace = nil && \"!\" =~ \"^(${Namespace:regex})$\")) && span:kind = consumer && span.messaging.system = \"kafka\" && (span.messaging.operation.type = \"process\" || (span.messaging.operation.type = nil && (span.messaging.operation = \"process\" || span.messaging.operation = nil))) } | count_over_time() by (resource.service.name)",
-                        "filters": [],
-                        "metricsQueryType": "instant",
-                        "exemplars": 0
+                        "editorMode": "code",
+                        "exemplar": false,
+                        "expr": "sum by (service) (increase(traces_spanmetrics_calls_total{service=~\"${Apps:regex}\", service_namespace=~\"${Namespace:regex}\", span_kind=\"SPAN_KIND_CONSUMER\", messaging_system=\"kafka\", messaging_operation_type=\"process\"}[$__range]) or increase(traces_spanmetrics_calls_total{service=~\"${Apps:regex}\", service_namespace=~\"${Namespace:regex}\", span_kind=\"SPAN_KIND_CONSUMER\", messaging_system=\"kafka\", messaging_operation_type=\"\", messaging_operation=~\"process|\"}[$__range])) > 0",
+                        "format": "time_series",
+                        "instant": true,
+                        "legendFormat": "{{service}}",
+                        "range": false
                       }
                     }
                   }
@@ -3004,17 +3016,19 @@
                     "hidden": false,
                     "query": {
                       "kind": "DataQuery",
-                      "group": "tempo",
+                      "group": "prometheus",
                       "version": "v0",
                       "datasource": {
-                        "name": "${TempoSource}"
+                        "name": "${PrometheusSource}"
                       },
                       "spec": {
-                        "queryType": "traceql",
-                        "query": "{ resource.service.name =~ \"^(${Apps:regex})$\" && (resource.service.namespace =~ \"^(${Namespace:regex})$\" || (resource.service.namespace = nil && \"!\" =~ \"^(${Namespace:regex})$\")) && (span:kind = consumer && span.messaging.system = \"kafka\" && (span.messaging.operation.type = \"process\" || (span.messaging.operation.type = nil && (span.messaging.operation = \"process\" || span.messaging.operation = nil)))) && span:status = error } | count_over_time() by (span:name) | topk(15)",
-                        "filters": [],
-                        "metricsQueryType": "instant",
-                        "exemplars": 0
+                        "editorMode": "code",
+                        "exemplar": false,
+                        "expr": "sum by (span_name) (increase(traces_spanmetrics_calls_total{service=~\"${Apps:regex}\", service_namespace=~\"${Namespace:regex}\", span_kind=\"SPAN_KIND_CONSUMER\", messaging_system=\"kafka\", messaging_operation_type=\"process\", status_code=\"STATUS_CODE_ERROR\"}[$__range]) or increase(traces_spanmetrics_calls_total{service=~\"${Apps:regex}\", service_namespace=~\"${Namespace:regex}\", span_kind=\"SPAN_KIND_CONSUMER\", messaging_system=\"kafka\", messaging_operation_type=\"\", messaging_operation=~\"process|\", status_code=\"STATUS_CODE_ERROR\"}[$__range])) > 0",
+                        "format": "time_series",
+                        "instant": true,
+                        "legendFormat": "{{span_name}}",
+                        "range": false
                       }
                     }
                   }
@@ -3170,17 +3184,19 @@
                     "hidden": false,
                     "query": {
                       "kind": "DataQuery",
-                      "group": "tempo",
+                      "group": "prometheus",
                       "version": "v0",
                       "datasource": {
-                        "name": "${TempoSource}"
+                        "name": "${PrometheusSource}"
                       },
                       "spec": {
-                        "queryType": "traceql",
-                        "query": "{ resource.service.name =~ \"^(${Apps:regex})$\" && (resource.service.namespace =~ \"^(${Namespace:regex})$\" || (resource.service.namespace = nil && \"!\" =~ \"^(${Namespace:regex})$\")) && span:kind = consumer && span.messaging.system = \"kafka\" && (span.messaging.operation.type = \"process\" || (span.messaging.operation.type = nil && (span.messaging.operation = \"process\" || span.messaging.operation = nil))) } | quantile_over_time(span:duration, .99) by (resource.service.name, span:name)",
-                        "filters": [],
-                        "metricsQueryType": "instant",
-                        "exemplars": 0
+                        "editorMode": "code",
+                        "exemplar": false,
+                        "expr": "histogram_quantile(0.99, sum by (service, span_name, le) (rate(traces_spanmetrics_latency_bucket{service=~\"${Apps:regex}\", service_namespace=~\"${Namespace:regex}\", span_kind=\"SPAN_KIND_CONSUMER\", messaging_system=\"kafka\", messaging_operation_type=\"process\"}[$__range]) or rate(traces_spanmetrics_latency_bucket{service=~\"${Apps:regex}\", service_namespace=~\"${Namespace:regex}\", span_kind=\"SPAN_KIND_CONSUMER\", messaging_system=\"kafka\", messaging_operation_type=\"\", messaging_operation=~\"process|\"}[$__range])))",
+                        "format": "table",
+                        "instant": true,
+                        "legendFormat": "",
+                        "range": false
                       }
                     }
                   }
@@ -3192,53 +3208,25 @@
                     "hidden": false,
                     "query": {
                       "kind": "DataQuery",
-                      "group": "tempo",
+                      "group": "prometheus",
                       "version": "v0",
                       "datasource": {
-                        "name": "${TempoSource}"
+                        "name": "${PrometheusSource}"
                       },
                       "spec": {
-                        "queryType": "traceql",
-                        "query": "{ resource.service.name =~ \"^(${Apps:regex})$\" && (resource.service.namespace =~ \"^(${Namespace:regex})$\" || (resource.service.namespace = nil && \"!\" =~ \"^(${Namespace:regex})$\")) && span:kind = consumer && span.messaging.system = \"kafka\" && (span.messaging.operation.type = \"process\" || (span.messaging.operation.type = nil && (span.messaging.operation = \"process\" || span.messaging.operation = nil))) } | count_over_time() by (resource.service.name, span:name)",
-                        "filters": [],
-                        "metricsQueryType": "instant",
-                        "exemplars": 0
+                        "editorMode": "code",
+                        "exemplar": false,
+                        "expr": "sum by (service, span_name) (increase(traces_spanmetrics_calls_total{service=~\"${Apps:regex}\", service_namespace=~\"${Namespace:regex}\", span_kind=\"SPAN_KIND_CONSUMER\", messaging_system=\"kafka\", messaging_operation_type=\"process\"}[$__range]) or increase(traces_spanmetrics_calls_total{service=~\"${Apps:regex}\", service_namespace=~\"${Namespace:regex}\", span_kind=\"SPAN_KIND_CONSUMER\", messaging_system=\"kafka\", messaging_operation_type=\"\", messaging_operation=~\"process|\"}[$__range]))",
+                        "format": "table",
+                        "instant": true,
+                        "legendFormat": "",
+                        "range": false
                       }
                     }
                   }
                 }
               ],
               "transformations": [
-                {
-                  "kind": "Transformation",
-                  "group": "labelsToFields",
-                  "spec": {
-                    "options": {
-                      "valueLabel": "p",
-                      "keepLabels": [
-                        "resource.service.name",
-                        "name",
-                        "p"
-                      ]
-                    }
-                  }
-                },
-                {
-                  "kind": "Transformation",
-                  "group": "filterFieldsByName",
-                  "spec": {
-                    "options": {
-                      "include": {
-                        "names": [
-                          "resource.service.name",
-                          "name",
-                          "0.99",
-                          "value"
-                        ]
-                      }
-                    }
-                  }
-                },
                 {
                   "kind": "Transformation",
                   "group": "merge",
@@ -3253,7 +3241,7 @@
                     "options": {
                       "sort": [
                         {
-                          "field": "0.99",
+                          "field": "Value #A",
                           "desc": true
                         }
                       ]
@@ -3274,17 +3262,20 @@
                   "group": "organize",
                   "spec": {
                     "options": {
+                      "excludeByName": {
+                        "Time": true
+                      },
                       "indexByName": {
-                        "resource.service.name": 0,
-                        "name": 1,
-                        "0.99": 2,
-                        "value": 3
+                        "service": 0,
+                        "span_name": 1,
+                        "Value #A": 2,
+                        "Value #B": 3
                       },
                       "renameByName": {
-                        "resource.service.name": "Service",
-                        "name": "Operation",
-                        "0.99": "P99 duration",
-                        "value": "Span count"
+                        "service": "Service",
+                        "span_name": "Operation",
+                        "Value #A": "P99 duration",
+                        "Value #B": "Span count"
                       }
                     }
                   }

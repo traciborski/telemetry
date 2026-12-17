@@ -1,10 +1,12 @@
 <#
 .SYNOPSIS
-  Benchmarks the Tempo (TraceQL metrics) queries of the services dashboard straight against the query-frontend API.
+  Benchmarks the trace queries of the services dashboard straight against the backends: TraceQL metrics against the Tempo
+  query-frontend, span-metrics PromQL (`traces_spanmetrics_*`) against Mimir.
 .DESCRIPTION
   Queries are read from the dashboard JSON (no hand-copied TraceQL), variables are substituted the way Grafana does
   (${Apps:regex} / ${Namespace:regex} = the variable's "All": allValue or every value of the custom list), range panels use
-  step = roundInterval(range / maxDataPoints) like Grafana, instant panels hit /api/metrics/query.
+  step = roundInterval(range / maxDataPoints) like Grafana ($__interval = step, $__range = range, $__rate_interval =
+  max(step + 15s, 60s) for the 15 s span-metrics collection interval), instant panels hit the instant endpoints.
   Modes:
     Single - queries one after another (cost of each query)
     Burst  - all queries in parallel (= opening the dashboard; wall time = dashboard load time)
@@ -24,6 +26,7 @@ param(
     [string[]]$Namespace,             # default: All
     # 127.0.0.1, not localhost: on Windows localhost tries ::1 first and adds ~2 s per request
     [string]$TempoUrl = 'http://127.0.0.1:3200',
+    [string]$PrometheusUrl = 'http://127.0.0.1:9009/prometheus',
     [string]$Tenant = 'default',
     [string]$Dashboard = (Join-Path $PSScriptRoot '..\observability\grafana\dashboards\elements-universal-otel.json'),
     [string]$Match,                   # only panels whose title matches this regex
@@ -66,22 +69,25 @@ $queries = foreach ($e in $d.spec.elements.PSObject.Properties) {
     $i = 0
     foreach ($q in $p.data.spec.queries) {
         $s = $q.spec.query.spec
-        if ($q.spec.query.group -ne 'tempo' -or $s.queryType -ne 'traceql') { continue }
+        $isTempo = $q.spec.query.group -eq 'tempo' -and $s.queryType -eq 'traceql'
+        $isProm = $q.spec.query.group -eq 'prometheus' -and $s.expr -match 'traces_spanmetrics_'
+        if (-not ($isTempo -or $isProm)) { continue }
         if ($Match -and $p.title -notmatch $Match) { continue }
         $i++
         [pscustomobject]@{
             Panel         = if ($i -gt 1) { "$($p.title) #$i" } else { $p.title }
-            Instant       = $s.metricsQueryType -eq 'instant'
+            Source        = if ($isTempo) { 'tempo' } else { 'prometheus' }
+            Instant       = if ($isTempo) { $s.metricsQueryType -eq 'instant' } else { [bool]$s.instant }
             MaxDataPoints = $p.data.spec.queryOptions.maxDataPoints
-            TraceQL       = $s.query.Replace('${Apps:regex}', $appsRegex).Replace('${Namespace:regex}', $nsRegex)
+            Query         = $(if ($isTempo) { $s.query } else { $s.expr }).Replace('${Apps:regex}', $appsRegex).Replace('${Namespace:regex}', $nsRegex)
         }
     }
 }
-if (-not $queries) { throw 'No Tempo queries matched.' }
+if (-not $queries) { throw 'No trace queries matched.' }
 Write-Host "$($queries.Count) queries | apps=$appsRegex namespace=$nsRegex | mode=$Mode cold=$Cold repeat=$Repeat"
 
 $invokeText = {
-    param($q, $url, $tenant, $start, $end, $timeout)
+    param($q, $url, $promUrl, $tenant, $start, $end, $timeout)
     # Grafana rangeutil.roundInterval
     function Get-RoundIntervalMs([double]$ms) {
         $table = @(
@@ -93,17 +99,29 @@ $invokeText = {
         return 604800000
     }
     $sw = [Diagnostics.Stopwatch]::StartNew()
-    $enc = [uri]::EscapeDataString($q.TraceQL)
+    $mdp = if ($q.MaxDataPoints) { $q.MaxDataPoints } else { 1000 }
+    $step = [int]((Get-RoundIntervalMs ([Math]::Max(1000, ($end - $start) * 1000 / $mdp))) / 1000)
+    $res = [ordered]@{ Panel = $q.Panel; Source = $q.Source; Ms = 0; Error = $null; Series = 0; InspectedBytes = 0; InspectedSpans = 0; Jobs = 0 }
+    if ($q.Source -eq 'prometheus') {
+        $promStep = [Math]::Max(15, $step)
+        $expr = $q.Query.Replace('$__rate_interval', "$([Math]::Max($promStep + 15, 60))s").Replace('$__interval', "${promStep}s").Replace('$__range', "$($end - $start)s")
+        $enc = [uri]::EscapeDataString($expr)
+        $uri = if ($q.Instant) { "$promUrl/api/v1/query?query=$enc&time=$end" } else { "$promUrl/api/v1/query_range?query=$enc&start=$start&end=$end&step=$promStep" }
+        try {
+            $r = Invoke-RestMethod -Uri $uri -Headers @{ 'X-Scope-OrgID' = $tenant } -TimeoutSec $timeout
+            $res.Series = @($r.data.result).Count
+        }
+        catch { $res.Error = ($_.Exception.Message -split "`n")[0] }
+        $res.Ms = $sw.ElapsedMilliseconds
+        return [pscustomobject]$res
+    }
+    $enc = [uri]::EscapeDataString($q.Query)
     if ($q.Instant) {
         $uri = "$url/api/metrics/query?q=$enc&start=$start&end=$end"
     }
     else {
-        $mdp = if ($q.MaxDataPoints) { $q.MaxDataPoints } else { 1000 }
-        $intervalMs = [Math]::Max(1000, ($end - $start) * 1000 / $mdp)
-        $step = [int]((Get-RoundIntervalMs $intervalMs) / 1000)
         $uri = "$url/api/metrics/query_range?q=$enc&start=$start&end=$end&step=${step}s"
     }
-    $res = [ordered]@{ Panel = $q.Panel; Ms = 0; Error = $null; Series = 0; InspectedBytes = 0; InspectedSpans = 0; Jobs = 0 }
     try {
         $r = Invoke-RestMethod -Uri $uri -Headers @{ 'X-Scope-OrgID' = $tenant } -TimeoutSec $timeout
         $res.Series = @($r.series).Count
@@ -128,7 +146,7 @@ foreach ($r in $Range) {
             $sw = [Diagnostics.Stopwatch]::StartNew()
             $results = $queries | ForEach-Object -ThrottleLimit 32 -Parallel {
                 $fn = [scriptblock]::Create($using:invokeText)
-                & $fn $_ $using:TempoUrl $using:Tenant $using:from $using:to $using:TimeoutSec
+                & $fn $_ $using:TempoUrl $using:PrometheusUrl $using:Tenant $using:from $using:to $using:TimeoutSec
             }
             $wall = $sw.ElapsedMilliseconds
         }
@@ -136,7 +154,7 @@ foreach ($r in $Range) {
             $fn = [scriptblock]::Create($invokeText)
             $results = foreach ($q in $queries) {
                 if ($Cold) { Clear-TempoCache }
-                & $fn $q $TempoUrl $Tenant $from $to $TimeoutSec
+                & $fn $q $TempoUrl $PrometheusUrl $Tenant $from $to $TimeoutSec
             }
             $wall = ($results | Measure-Object Ms -Sum).Sum
         }

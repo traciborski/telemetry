@@ -27,8 +27,7 @@ To stop the stack without removing its data volumes, run `podman compose down`.
 
 ```powershell
 ./scripts/load.ps1 -Rate 200 -Duration 30m -Detach   # synthetic traces (k6) shaped like the dashboard queries
-./scripts/bench.ps1 -Range 15m,1h -Mode Burst -Cold   # run the dashboard's TraceQL queries against Tempo (-End '<time>' = fixed window)
-./scripts/bench-promql.ps1 -Range 1h                 # same panels as span-metrics PromQL against Mimir
+./scripts/bench.ps1 -Range 15m,1h -Mode Burst        # run the dashboard's queries (span-metrics PromQL → Mimir, TraceQL → Tempo)
 ```
 
 Results and methodology: [BENCHMARKS.md](BENCHMARKS.md). Plan: [PLAN.md](PLAN.md).

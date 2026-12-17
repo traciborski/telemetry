@@ -22,10 +22,10 @@ podman compose down -v; podman compose up -d                 # clean volumes
 ./scripts/bench.ps1 -Range 15m,1h,6h -End '<load end, rounded up>' -Mode Burst -Cold -Repeat 3 -Label baseline
 ./scripts/bench.ps1 -Range 1h -End '<same>' -Mode Single -Cold -Repeat 3 -Label baseline-single
 ./scripts/bench.ps1 -Dashboard bench-results/<variant>.json ...  # query-shape experiments on a modified copy of the dashboard
-./scripts/bench-promql.ps1 -Range 1h -Repeat 3               # span-metrics PromQL equivalents of the panels (Mimir)
+./scripts/bench.ps1 -Range 15m,1h -Mode Burst -Repeat 3 -Label promql   # current dashboard: span-metrics PromQL against Mimir (no -End/-Cold: Mimir has no result cache, data must be recent)
 ```
 
-- `Burst`: all 15 Tempo queries in parallel, which simulates opening the dashboard. `Single`: queries run one by one, giving each query's own cost.
+- `bench.ps1` runs every Tempo (TraceQL) and span-metrics (Prometheus) query of the dashboard. `Burst`: all 15 queries in parallel, which simulates opening the dashboard. `Single`: queries run one by one, giving each query's own cost.
 - `-Cold`: `flush_all` on every memcached before each run (Burst) or each query (Single). Cold is the headline number.
 - `-End`: fixed window end, so every run reads the same data. Without it the window slides and data moves between live-stores and backend mid-run.
 - Variables default to Apps=All, Namespace=All; `step` is computed the same way as in Grafana (`maxDataPoints` 30).
@@ -101,8 +101,9 @@ One change per entry: change → result vs baseline → decision (keep / reject 
 | 7 | 2026-12-17 | Read path: `querier.max_concurrent_queries` 20 → 50 | Burst 8339 / 7436 ms (two runs) – slightly worse | reject (reverted) |
 | 8 | 2026-12-17 | Cache: warm burst, same and shifted windows (14:00 / 14:01 / 14:05 / 14:30) | ~230 ms for all – job results of blocks fully inside the window come from the frontend cache, even when the window moves | keep (already on) |
 | 9 | 2026-12-17 | Cache: window edge cuts through the block (End 13:49, 13:49:30; data 13:47–13:50) | 3.2–3.8 s every time, also on exact repeat – jobs that only partially cover a block are **not** cached | explains refresh cost: recent data (live-stores) + edge blocks are always recomputed |
-| 10 | 2026-12-17 | Alternative: same 15 panels as PromQL on span-metrics in Mimir (`scripts/bench-promql.ps1`, all as range queries, 30 points over 1h) | Burst 184–269 ms (each query 10–140 ms) vs 4.6–7 s TraceQL. Cost depends on series count (~6.8k active series), not on span volume – does not grow with traffic | take to TEST for the overview panels; keep TraceQL for drill-down / exemplars |
+| 10 | 2026-12-17 | Alternative: same 15 panels as PromQL on span-metrics in Mimir (all as range queries, 30 points over 1h) | Burst 184–269 ms (each query 10–140 ms) vs 4.6–7 s TraceQL. Cost depends on series count (~6.8k active series), not on span volume – does not grow with traffic | take to TEST for the overview panels; keep TraceQL for drill-down / exemplars |
 | 11 | 2026-12-17 | Query: #1 + Apps clause replaced by `true &&` (what a variable could render at All) | Burst 4445 ms (−37 %) – same as dropping the clause (#2) | take to TEST: Apps/Namespace filter variables that render `true` at All |
+| 12 | 2026-12-17 | Dashboard: all 13 Tempo panels converted to span-metrics PromQL (`traces_spanmetrics_calls_total` / `_latency_bucket`, `increase`/`rate`, instant queries for bars/pies/tables) | Burst 15m p50 183 ms, 1h p50 196 ms (15 queries, 10–120 ms each, 0 errors); all panels render in Grafana | **keep** – dashboard is now independent of span volume |
 
 Takeaways (query shape): every extra attribute in the filter costs a column scan; `||` fallbacks on optional attributes are the most expensive part, regex on a resource attribute costs the same whether it is `.*` or an alternation. Dashboard-side fix: render the filter from a variable so that `All` yields `true` instead of a regex (#11 – as fast as no clause).
 

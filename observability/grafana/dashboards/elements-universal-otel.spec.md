@@ -8,7 +8,8 @@ This document defines the intended behavior of the dashboard.
 
 - **Error logs** = logs with severity Error, Fatal or Critical.
 - Name HTTP panels **incoming HTTP requests** for server spans and **outgoing HTTP requests** for client spans. Attribute outgoing requests to the calling service. Do not combine incoming and outgoing counts: a single request can produce both spans.
-- Identify HTTP spans by a recorded HTTP response status or an HTTP request method (`http.request.method` or `http.method`). Do not count other client protocols as HTTP failures.
+- **Spans** panels query Tempo span-metrics (`traces_spanmetrics_*`) in Prometheus, not TraceQL: cost depends on series count, not span volume. P99 comes from the classic histogram buckets, so it is interpolated within a bucket. Drill down to traces in Tempo.
+- Identify HTTP spans by a recorded HTTP response status or `http.request.method`. Older `http.method` attributes are not supported. Do not count other client protocols as HTTP failures.
 - **Kafka consumer processing** includes Kafka consumer spans for the processing operation. Kafka consumer spans without a messaging operation attribute are treated as processing. Producer spans are excluded.
 - **Failed spans** are defined by OTel span status `error`. This is distinct from HTTP response status. The outgoing HTTP failure panel uses its own rule, which also covers error spans with no recorded response status.
 - **4xx / 5xx** = HTTP response status 400-499 / 500-599, not OTel span status.
@@ -26,12 +27,12 @@ Helm populates Team, Apps, Consumer groups, and Produce topics from `elements-da
 | Filter | Scope |
 |---|---|
 | Time range | Applies to all panels. |
-| Environment | Selects the Tempo, Loki and Prometheus data sources. |
+| Environment | Selects the Tempo (trace links), Loki and Prometheus data sources. |
 | Team | Determines the available apps, consumer groups and produce topics. |
 | Apps | Filters service-based panels. Log panels require a non-empty `service_name`, including when Apps is set to **All**. |
 | Consumer groups | Filters Kafka lag, consumed messages and the derived DLQ topics. |
 | Produce topics | Filters the produced-message trend. |
-| Namespace | Multi-select Kubernetes namespaces from the selected environment's Prometheus. Filters logs by `service_namespace` in Loki, spans by `resource.service.namespace` in Tempo, and infrastructure metrics by Kubernetes namespace. Kafka broker metrics are unaffected. **All** (default) includes entries without namespace metadata. |
+| Namespace | Multi-select Kubernetes namespaces from the selected environment's Prometheus. Filters logs by `service_namespace` in Loki, span-metrics by `service_namespace`, and infrastructure metrics by Kubernetes namespace. Kafka broker metrics are unaffected. **All** (default) includes entries without namespace metadata. |
 
 ## Tabs
 

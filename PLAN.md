@@ -113,11 +113,11 @@ Główna metoda: **strzały do Tempo API**, nie klikanie dashboardu (powtarzalne
   zmiana → wynik vs baseline → decyzja (zostaje / odrzucamy / przenieść na TEST).
 
 ## Etap 7 – Eksperymenty (każdy: jedna zmiana, pomiar vs baseline)
-**Status: 🟡 w toku** – wyniki w `BENCHMARKS.md` → Experiments (#0–#11). Wnioski do tej pory:
+**Status: 🟡 w toku** – wyniki w `BENCHMARKS.md` → Experiments (#0–#12). Wnioski do tej pory:
 - Koszt to CPU querierów (~75 CPU-s na zimne otwarcie dashboardu), a nie kolejkowanie; `target_bytes_per_job` i `max_concurrent_queries` nic nie dają (#6, #7).
 - Kształt zapytań: bez klauzuli namespace, bez regexu Apps przy All i bez fallbacków legacy → −35 % (7,0 → 4,6 s) (#1–#5). `=~ ".*"` nie pomaga, `true &&` pomaga (#3, #11), więc przy All zmienna powinna dawać `true` zamiast regexu.
 - Cache wyników jobów działa dla bloków w całości w oknie (~0,2 s), a nie działa dla bloku na krawędzi okna ani dla live-store'ów (#8, #9).
-- Span-metrics PromQL: ~0,2 s za cały dashboard, niezależnie od wolumenu (#10). To najmocniejsza dźwignia dla paneli przeglądowych.
+- Span-metrics PromQL: ~0,2 s za cały dashboard, niezależnie od wolumenu (#10). Dashboard przepięty: wszystkie panele "Spans" to PromQL na `traces_spanmetrics_*` (#12).
 
 1. **Dedicated columns** – na TEST już są; zmierzyć ich realny zysk (wyłączyć → porównać); sprawdzić czy `tenant.id`, `span:name`-owe filtry też warto. *(nie robione – wymaga ponownego załadowania danych)*
 2. **Filtry regex** `=~ "^(...)$"` przy All vs `=` / brak filtra. ✅
@@ -126,7 +126,7 @@ Główna metoda: **strzały do Tempo API**, nie klikanie dashboardu (powtarzalne
 5. **Live-store vs bloki:** zakres zapytania, `blocklist_poll`, kompakcja (liczba bloków).
 6. **Zapis:** partycje ↔ block-builderzy/live-store, Redpanda `--smp 1` (współdzielona z aplikacją), `consume_cycle_duration`, batch Collectora.
 7. **Limity per tenant** – podnieść, żeby nie maskowały wyników.
-8. **Span metrics zamiast TraceQL metrics:** ✅ zmierzone (#10) – `scripts/bench-promql.ps1`. Na TEST metrics-generator już produkuje span-metrics z wymiarami dashboardu.
+8. **Span metrics zamiast TraceQL metrics:** ✅ zmierzone (#10), dashboard przepięty na PromQL (#12, ~0,2 s). Na TEST metrics-generator już produkuje span-metrics z wymiarami dashboardu.
    Wariant dashboardu z panelami PromQL (`traces_spanmetrics_*`) vs oryginał – czas ładowania i kardynalność serii w Mimirze.
    Porównać też Collector `spanmetrics` connector. Ograniczenia: brak drill-downu, metryki tylko od włączenia.
 9. **Upgrade 3.1.1 → 3.1.2** (lub nowszy).
