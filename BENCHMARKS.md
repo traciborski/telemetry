@@ -97,3 +97,9 @@ One change per entry: change → result vs baseline → decision (keep / reject 
 | 5 | 2026-12-17 | Query: #1 + #2 + #4 | Burst 4579 ms (−35 %), Single 7590 ms (−34 %) | target shape of the queries |
 
 Takeaways (query shape): every extra attribute in the filter costs a column scan; `||` fallbacks on optional attributes are the most expensive part, regex on a resource attribute costs the same whether it is `.*` or an alternation. Dashboard-side fix: build the filter in a hidden variable so `All` yields no clause (Grafana cannot drop a clause from a static query otherwise).
+| 6 | 2026-12-17 | Read path: `query_frontend.metrics.target_bytes_per_job` 200 MB → 50 MB | Still 9 jobs/query (split is by block/interval here, blocks < 50 MB per job); Burst 7255 ms, Single 11872 ms – no change | reject (reverted) |
+| 7 | 2026-12-17 | Read path: `querier.max_concurrent_queries` 20 → 50 | Burst 8339 / 7436 ms (two runs) – slightly worse | reject (reverted) |
+| 8 | 2026-12-17 | Cache: warm burst, same and shifted windows (14:00 / 14:01 / 14:05 / 14:30) | ~230 ms for all – job results of blocks fully inside the window come from the frontend cache, even when the window moves | keep (already on) |
+| 9 | 2026-12-17 | Cache: window edge cuts through the block (End 13:49, 13:49:30; data 13:47–13:50) | 3.2–3.8 s every time, also on exact repeat – jobs that only partially cover a block are **not** cached | explains refresh cost: recent data (live-stores) + edge blocks are always recomputed |
+
+Takeaways (read path): sharding/concurrency knobs don't help on this dataset – cost is CPU in the queriers (~75 CPU-s per cold burst) driven by query shape. Refreshes of a "last N" dashboard are cheap except for the newest data and the block at the window start, so the query shape (#5) is what decides perceived speed.
