@@ -1,0 +1,267 @@
+# Tempo 3.1.1 microservices – baseline = TEST (tempo-dev), see observability/tempo-baseline/tempo.rendered.yaml.
+# Rule: values identical to the render, only environment-specific ones changed (marked "POC:").
+# Any change here => update docs/tempo-architecture.md; a tuning change => entry in BENCHMARKS.md.
+
+backend_scheduler:
+  backend_flush_interval: 1m
+  job_timeout: 15s
+  local_work_path: /var/tempo
+  maintenance_interval: 1m
+  provider:
+    compaction:
+      compaction:
+        block_retention: 720h
+        compacted_block_retention: 1h
+        compaction_window: 1h
+        max_block_bytes: 107374182400
+        max_compaction_objects: 6000000
+        retention_concurrency: 10
+      max_compaction_level: 0
+      max_input_blocks: 4
+      max_jobs_per_tenant: 1000
+      min_cycle_interval: 30s
+      min_input_blocks: 2
+    retention:
+      interval: 1h
+  work:
+    dead_job_timeout: 24h
+    prune_age: 1h
+backend_worker:
+  backend_scheduler_addr: tempo-backend-scheduler:9095 # POC: hostname
+  backoff:
+    max_period: 1m
+    max_retries: 0
+    min_period: 100ms
+  compaction:
+    block_retention: 720h
+    compacted_block_retention: 1h
+    compaction_window: 1h
+    max_block_bytes: 107374182400
+    max_compaction_objects: 6000000
+    retention_concurrency: 10
+  finish_on_shutdown_timeout: 30s
+  ring:
+    kvstore:
+      store: memberlist
+block_builder:
+  partitions_per_instance: 1 # partition = ordinal from hostname (tempo-block-builder-N)
+# POC: k8s SRV discovery (host + service: memcached-client) -> plain DNS addresses.
+cache:
+  caches:
+  - memcached:
+      consistent_hash: true
+      addresses: dns+tempo-memcached-parquet-footer:11211
+      max_item_size: 5242880
+      timeout: 1s
+    roles:
+    - parquet-footer
+  - memcached:
+      consistent_hash: true
+      addresses: dns+tempo-memcached-bloom:11211
+      max_item_size: 5242880
+      timeout: 1s
+    roles:
+    - bloom
+  - memcached:
+      consistent_hash: true
+      addresses: dns+tempo-memcached-frontend-search:11211
+      max_item_size: 5242880
+      timeout: 1s
+    roles:
+    - frontend-search
+  - memcached:
+      consistent_hash: true
+      addresses: dns+tempo-memcached-parquet-page:11211
+      max_item_size: 5242880
+      timeout: 1s
+    roles:
+    - parquet-page
+distributor:
+  receivers:
+    otlp:
+      protocols:
+        grpc:
+          endpoint: 0.0.0.0:4317
+        http:
+          endpoint: 0.0.0.0:4318
+  ring:
+    kvstore:
+      store: memberlist
+ingest:
+  kafka:
+    address: redpanda:9092 # POC: local Redpanda, no SASL
+    auto_create_topic_default_partitions: 3
+    auto_create_topic_enabled: true
+    topic: tempo-traces # POC: name
+live_store:
+  # POC: default wait is 30m on an empty/new topic; readiness only gates the ring, not data.
+  readiness_max_wait: 30s
+  ring:
+    kvstore:
+      store: memberlist
+memberlist:
+  abort_if_cluster_join_fails: false
+  bind_addr: []
+  bind_port: 7946
+  cluster_label: 'tempo-poc' # POC
+  gossip_interval: 1s
+  gossip_nodes: 2
+  gossip_to_dead_nodes_time: 30s
+  join_members:
+  - dns+tempo-gossip-ring:7946 # POC: compose network alias shared by all Tempo containers
+  leave_timeout: 5s
+  left_ingesters_timeout: 5m
+  max_join_backoff: 1m
+  max_join_retries: 10
+  min_join_backoff: 1s
+  node_name: ""
+  packet_dial_timeout: 5s
+  packet_write_timeout: 5s
+  pull_push_interval: 30s
+  randomize_node_name: true
+  rejoin_interval: 0s
+  retransmit_factor: 2
+  stream_timeout: 10s
+metrics_generator:
+  metrics_ingestion_time_range_slack: 30s
+  processor:
+    service_graphs:
+      dimensions: []
+      histogram_buckets:
+      - 0.1
+      - 0.2
+      - 0.4
+      - 0.8
+      - 1.6
+      - 3.2
+      - 6.4
+      - 12.8
+      max_items: 10000
+      wait: 10s
+      workers: 10
+    span_metrics:
+      dimensions:
+      - service.namespace
+      - http.response.status_code
+      - http.request.method
+      - messaging.system
+      - messaging.operation
+      - messaging.operation.type
+      histogram_buckets:
+      - 0.002
+      - 0.004
+      - 0.008
+      - 0.016
+      - 0.032
+      - 0.064
+      - 0.128
+      - 0.256
+      - 0.512
+      - 1.02
+      - 2.05
+      - 4.1
+  registry:
+    collection_interval: 15s
+    external_labels: {}
+    stale_duration: 15m
+  ring:
+    kvstore:
+      store: memberlist
+  storage:
+    path: /var/tempo/wal
+    remote_write:
+    - url: http://mimir:9009/api/v1/push # POC: local Mimir
+    remote_write_add_org_id_header: true
+    remote_write_flush_deadline: 1m
+multitenancy_enabled: true
+overrides:
+  defaults:
+    # POC: ingest limits lifted (TEST: 30MB/s per distributor, 10k live traces) - we only tune the read path.
+    ingestion:
+      rate_limit_bytes: 1000000000
+      burst_size_bytes: 1000000000
+      max_traces_per_user: 10000000
+    metrics_generator:
+      generate_native_histograms: both
+      processors:
+      - span-metrics
+      - service-graphs
+  per_tenant_override_config: /runtime-config/overrides.yaml
+querier:
+  frontend_worker:
+    frontend_address: tempo-query-frontend:9095 # POC: hostname
+  max_concurrent_queries: 20
+  search:
+    query_timeout: 60s
+  trace_by_id:
+    query_timeout: 10s
+query_frontend:
+  max_outstanding_per_tenant: 2000
+  max_retries: 2
+  mcp_server:
+    enabled: false
+  metrics:
+    concurrent_jobs: 1000
+    duration_slo: 0s
+    interval: 30m
+    max_duration: 0
+    query_backend_after: 15m
+    target_bytes_per_job: 209715200
+    throughput_bytes_slo: 0
+  search:
+    concurrent_jobs: 1000
+    max_spans_per_span_set: 100
+    target_bytes_per_job: 104857600
+  trace_by_id:
+    query_shards: 50
+server:
+  grpc_server_max_recv_msg_size: 4194304
+  grpc_server_max_send_msg_size: 4194304
+  http_listen_port: 3200
+  http_server_read_timeout: 30s
+  http_server_write_timeout: 30s
+  log_format: logfmt
+  log_level: info
+storage:
+  trace:
+    # POC: Azurite instead of Azure Blob with managed identity
+    azure:
+      container_name: tempo-traces
+      storage_account_name: devstoreaccount1
+      storage_account_key: Eby8vdM02xNOcqFlqUwJPLlmEtlCDXJ1OUzFT50uSRZ6IFsuFq2UVErCz4I6tq/K1SZFPTOtr/KBHBeksoGMGw==
+      endpoint_suffix: azurite:10000
+    backend: azure
+    block:
+      parquet_dedicated_columns:
+      - name: service.namespace
+        scope: resource
+        type: string
+      - name: http.request.method
+        scope: span
+        type: string
+      - name: http.response.status_code
+        scope: span
+        type: int
+      - name: messaging.system
+        scope: span
+        type: string
+      - name: messaging.operation
+        scope: span
+        type: string
+      - name: messaging.operation.type
+        scope: span
+        type: string
+      version: vParquet5
+    blocklist_poll: 5m
+    local:
+      path: /var/tempo/traces
+    pool:
+      max_workers: 400
+      queue_depth: 20000
+    search:
+      prefetch_trace_count: 1000
+    wal:
+      path: /var/tempo/wal
+stream_over_http_enabled: false
+usage_report:
+  reporting_enabled: false # POC

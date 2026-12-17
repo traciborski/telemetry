@@ -1,0 +1,7 @@
+# Rendered by: helm template tempo-dev first-party/tempo-distributed -f values.yaml -f values.tech-dev-elements.yaml
+# Source: PT.HelmCharts @ 2c0ed2e (AB2250142-refactor-monitoring-components, PR 314791), chart tempo-distributed 4.4.1, Tempo 3.1.1
+# Reference only - do not edit. Local config: observability/tempo.yaml
+
+overrides:
+  null
+

@@ -1,0 +1,91 @@
+# Benchmarks – Tempo TraceQL metrics (dashboard `elements-universal-otel`)
+
+Method and matrix: see [PLAN.md](PLAN.md), Etap 6. Architecture: [docs/tempo-architecture.md](docs/tempo-architecture.md).
+Results are **relative** (before/after on the same machine). Raw output lands in `bench-results/` (git-ignored); copy the summary table here.
+
+## Environment
+
+| | |
+|---|---|
+| Host | Windows, Podman VM 16 CPU / 15 GB RAM |
+| Tempo | 3.1.1, config = TEST baseline (`observability/tempo.yaml`), replicas per [spec](docs/tempo-architecture.md#components) |
+| Object storage | Azurite |
+| Grafana | 13.1.3 |
+| Max ingest | ~43k spans/s via collector (`load.ps1 -Rate 20000`); VM RAM ~14.5/15.7 GB at peak |
+
+## Tools
+
+```powershell
+podman compose down -v; podman compose up -d                 # clean volumes
+./scripts/load.ps1 -Rate 20000 -Duration 2m                  # k6 xk6-client-tracing → collector, ~3.6 spans/trace
+# wait ~15 min (query_backend_after 15m + blocklist_poll 5m) so the window is served from backend blocks only
+./scripts/bench.ps1 -Range 15m,1h,6h -End '<load end, rounded up>' -Mode Burst -Cold -Repeat 3 -Label baseline
+./scripts/bench.ps1 -Range 1h -End '<same>' -Mode Single -Cold -Repeat 3 -Label baseline-single
+```
+
+- `Burst`: all 15 Tempo queries in parallel, which simulates opening the dashboard. `Single`: queries run one by one, giving each query's own cost.
+- `-Cold`: `flush_all` on every memcached before each run (Burst) or each query (Single). Cold is the headline number.
+- `-End`: fixed window end, so every run reads the same data. Without it the window slides and data moves between live-stores and backend mid-run.
+- Variables default to Apps=All, Namespace=All; `step` is computed the same way as in Grafana (`maxDataPoints` 30).
+- Only the Tempo stack, collector, Grafana, Loki and Mimir run; POC services, SQL Server, Elasticsearch, Redis, AKHQ and envoy are stopped (RAM).
+
+## Reference dataset
+
+| Name | Rate [traces/s] | Duration | Spans | Notes |
+|---|---:|---:|---:|---|
+| ds-6m | 20000 (k6 achieved ~13.9k) | 2m (13:47:32–13:49:50) | 6,024,455 in backend (6,083,894 sent, 0 discarded) | clean volumes; ~44k spans/s; window `End=2026-12-17T14:00` |
+
+Known limitation: the generator cannot mark consumer spans as errors, so the "failed Kafka consumer" panels return 0.
+
+Memory limits of this machine (VM 15.7 GB): live-stores keep the last ~15 min in RAM (~1 KB/span), and block-builders build
+a whole 5 min cycle in RAM (~3 GB each for ~2M spans per partition). 11.5M spans in one burst exhausted the VM (podman DNS/port
+forwarding broke). For more data load slower and longer — backend data lives on disk, RAM depends on rate, not total.
+
+Block-builders log `consumeCycle failed: no partitions assigned` right after start (partition ring not yet populated by
+live-stores) and retry after `consume_cycle_duration` (5m) — expected, no action.
+
+## Baseline
+
+Dataset `ds-6m`, `End=2026-12-17T14:00`, cold, Apps=All, Namespace=All. Raw: `bench-results/20261217-14*-baseline*.{md,json}`.
+
+**Dashboard open (Burst, 15 queries in parallel), wall time:**
+
+| Range | p50 [ms] | max [ms] | Errors |
+|---|---:|---:|---:|
+| 15m | 7657 | 7835 | 0 |
+| 1h | 7080 | 7144 | 0 |
+| 6h | 7643 | 8973 | 0 |
+
+**Per query (Single, 1h), cold:**
+
+| Panel | p50 [ms] | MB inspected | jobs |
+|---|---:|---:|---:|
+| Failed outgoing HTTP requests by calling service | 1000 | 90.7 | 8 |
+| Failed spans by service | 834 | 59.8 | 8 |
+| Incoming HTTP request duration (P99) by operation: top 15 slowest | 1237 | 103.5 | 8 |
+| Incoming HTTP request duration (P99) by service | 1163 | 90.8 | 8 |
+| Incoming HTTP requests by operation: top 15 by 5xx count | 732 | 51.7 | 8 |
+| Incoming HTTP requests by operation: top 15 by volume | 946 | 62 | 8 |
+| Incoming HTTP requests by service | 1086 | 77.3 | 8 |
+| Incoming HTTP requests over time | 1061 | 66 | 8 |
+| Incoming HTTP requests with 4xx | 624 | 39.1 | 8 |
+| Incoming HTTP requests with 5xx (%) | 1124 | 78.1 | 8 |
+| Incoming HTTP requests with 5xx (count) | 791 | 39.1 | 8 |
+| Kafka consumer processing spans by service | 799 | 56.6 | 8 |
+| Top 15 failed Kafka consumer operations | 668 | 29.1 | 8 |
+| Top 15 slowest Kafka consumer operations (P99) | 987 | 84.4 | 8 |
+| Top 15 slowest Kafka consumer operations (P99) #2 | 874 | 59.5 | 8 |
+| **Sum** | **13952** | | |
+
+Observations:
+- Each query alone takes 0.6–1.2 s, but the 15 in parallel take ~7 s: parallelism only gives ~2× over the sequential sum (14 s).
+  The dashboard-open time is bound by read-path concurrency/CPU (2 queriers locally), not by any single query.
+- Range barely matters (15m ≈ 1h ≈ 6h): the same blocks are read, the empty part of the window is cheap.
+- Heaviest by bytes: P99 duration by operation (103.5 MB), failed outgoing HTTP (90.7 MB), P99 by service (90.8 MB).
+
+## Experiments
+
+One change per entry: change → result vs baseline → decision (keep / reject / take to TEST).
+
+| # | Date | Change | Result vs baseline | Decision |
+|---|---|---|---|---|
