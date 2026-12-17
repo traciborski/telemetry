@@ -89,3 +89,11 @@ One change per entry: change → result vs baseline → decision (keep / reject 
 
 | # | Date | Change | Result vs baseline | Decision |
 |---|---|---|---|---|
+| 0 | 2026-12-17 | Control re-run (after compaction: 1 backend block instead of 4; 9 jobs/query) | Burst 1h p50 7008 ms, Single sum 11439 ms. Cold burst burns ~75 CPU-s on queriers (~7.4 of 16 cores) – CPU-bound, not queueing (`podman stats` average misled earlier) | new reference for experiments |
+| 1 | 2026-12-17 | Query: drop namespace clause (what `Namespace=All` effectively means) | Burst 5768 ms (−18 %), Single 10073 ms (−12 %) | take to TEST: emit the clause only when Namespace ≠ All |
+| 2 | 2026-12-17 | Query: #1 + drop Apps regex (`Apps=All`) | Burst 5237 ms (−25 %), Single 9013 ms (−21 %) | take to TEST: same – omit the filter at All |
+| 3 | 2026-12-17 | Query: #1 + Apps `=~ ".*"` instead of 11-name alternation | Burst 5850 ms, Single 9689 ms – same as #1: Tempo does **not** short-circuit `.*` | reject: only removing the clause helps |
+| 4 | 2026-12-17 | Query: #1 + drop legacy fallbacks (`span.http.method`, `span.messaging.operation`) | Burst 4850 ms (−31 %), Single 7695 ms (−33 %); MB read −20…−45 % per panel | take to TEST once all services emit current semconv (Stage 2) |
+| 5 | 2026-12-17 | Query: #1 + #2 + #4 | Burst 4579 ms (−35 %), Single 7590 ms (−34 %) | target shape of the queries |
+
+Takeaways (query shape): every extra attribute in the filter costs a column scan; `||` fallbacks on optional attributes are the most expensive part, regex on a resource attribute costs the same whether it is `.*` or an alternation. Dashboard-side fix: build the filter in a hidden variable so `All` yields no clause (Grafana cannot drop a clause from a static query otherwise).
